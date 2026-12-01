@@ -1,0 +1,82 @@
+{{- define "validate-git-ssh-accounts.tmpl" -}}
+{{- $git := .git -}}
+{{- if not (hasKey $git "ssh_accounts") -}}
+  {{- fail "git.ssh_accounts is required" -}}
+{{- end -}}
+{{- $accounts := $git.ssh_accounts -}}
+{{- if not (kindIs "slice" $accounts) -}}
+  {{- fail "git.ssh_accounts must be a list of github_owner and ssh_key_fingerprint entries" -}}
+{{- end -}}
+{{- if eq (len $accounts) 0 -}}
+  {{- fail "git.ssh_accounts must contain at least one owner/fingerprint entry" -}}
+{{- end -}}
+{{- if not (hasKey $git "default_ssh_owner") -}}
+  {{- fail "git.default_ssh_owner is required" -}}
+{{- end -}}
+{{- if and (hasKey $git "sign_commits") (not (kindIs "bool" $git.sign_commits)) -}}
+  {{- fail "git.sign_commits must be a boolean" -}}
+{{- end -}}
+{{- $default := $git.default_ssh_owner -}}
+{{- if not (kindIs "string" $default) -}}
+  {{- fail "git.default_ssh_owner must be a string GitHub owner" -}}
+{{- end -}}
+{{- if or (not (regexMatch "^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$" $default)) (contains "--" $default) -}}
+  {{- fail (printf "git.default_ssh_owner %q is not a valid GitHub owner name" $default) -}}
+{{- end -}}
+{{- $owners := dict -}}
+{{- $ownerFingerprints := dict -}}
+{{- range $index, $account := $accounts -}}
+  {{- if not (kindIs "map" $account) -}}
+    {{- fail (printf "git.ssh_accounts[%d] must be a map with github_owner and ssh_key_fingerprint" $index) -}}
+  {{- end -}}
+  {{- if not (hasKey $account "github_owner") -}}
+    {{- fail (printf "git.ssh_accounts[%d].github_owner is required" $index) -}}
+  {{- end -}}
+  {{- $owner := index $account "github_owner" -}}
+  {{- if not (kindIs "string" $owner) -}}
+    {{- fail (printf "git.ssh_accounts[%d].github_owner must be a valid GitHub owner name" $index) -}}
+  {{- end -}}
+  {{- if or (not (regexMatch "^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$" $owner)) (contains "--" $owner) -}}
+    {{- fail (printf "GitHub owner %q is not a valid GitHub owner name" $owner) -}}
+  {{- end -}}
+  {{- $ownerKey := lower $owner -}}
+  {{- if hasKey $owners $ownerKey -}}
+    {{- fail (printf "GitHub owner %q is listed more than once; owner routing must be unambiguous" $owner) -}}
+  {{- end -}}
+  {{- $_ := set $owners $ownerKey true -}}
+  {{- $_ := set $ownerFingerprints $owner $index -}}
+  {{- if not (hasKey $account "ssh_key_fingerprint") -}}
+    {{- fail (printf "git.ssh_accounts[%d].ssh_key_fingerprint is required" $index) -}}
+  {{- end -}}
+  {{- $fingerprint := index $account "ssh_key_fingerprint" -}}
+  {{- if not (kindIs "string" $fingerprint) -}}
+    {{- fail (printf "git.ssh_accounts[%d].ssh_key_fingerprint must be an OpenSSH SHA256 fingerprint" $index) -}}
+  {{- end -}}
+  {{- if not (regexMatch "^SHA256:[A-Za-z0-9+/]{43}$" $fingerprint) -}}
+    {{- fail (printf "git.ssh_accounts[%d].ssh_key_fingerprint must be an OpenSSH SHA256 fingerprint" $index) -}}
+  {{- end -}}
+  {{- if not (hasKey $account "name") -}}
+    {{- fail (printf "git.ssh_accounts[%d].name is required" $index) -}}
+  {{- end -}}
+  {{- $name := index $account "name" -}}
+  {{- if or (not (kindIs "string" $name)) (eq (trim $name) "") (not (regexMatch "^[^[:cntrl:]]+$" $name)) -}}
+    {{- fail (printf "git.ssh_accounts[%d].name must be a non-empty single-line name" $index) -}}
+  {{- end -}}
+  {{- if not (hasKey $account "email") -}}
+    {{- fail (printf "git.ssh_accounts[%d].email is required" $index) -}}
+  {{- end -}}
+  {{- $email := index $account "email" -}}
+  {{- if or (not (kindIs "string" $email)) (not (regexMatch "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$" $email)) -}}
+    {{- fail (printf "git.ssh_accounts[%d].email must be a valid email address" $index) -}}
+  {{- end -}}
+  {{- if hasKey $account "signing_key_fingerprint" -}}
+    {{- $signingFingerprint := index $account "signing_key_fingerprint" -}}
+    {{- if or (not (kindIs "string" $signingFingerprint)) (not (regexMatch "^SHA256:[A-Za-z0-9+/]{43}$" $signingFingerprint)) -}}
+      {{- fail (printf "git.ssh_accounts[%d].signing_key_fingerprint must be an OpenSSH SHA256 fingerprint" $index) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if not (hasKey $ownerFingerprints $default) -}}
+  {{- fail (printf "git.default_ssh_owner %q must exactly match a github_owner entry in git.ssh_accounts" $default) -}}
+{{- end -}}
+{{- end -}}

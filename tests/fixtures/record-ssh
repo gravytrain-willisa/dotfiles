@@ -1,0 +1,3 @@
+#!/bin/bash
+printf '%s\n' "$@" > "$TEST_SSH_ARGS"
+printf '%s\n' "${SSH_AUTH_SOCK:-unset}" > "$TEST_SSH_SOCKET"

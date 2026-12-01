@@ -1,0 +1,19 @@
+#!/bin/bash
+if [ "${TEST_AGENT_FAIL:-0}" = 1 ]; then exit 2; fi
+agent_keys_file="${TEST_AGENT_KEYS:-}"
+if [ -n "${TEST_SSH_ADD_SOCKET:-}" ]; then
+  printf '%s' "${SSH_AUTH_SOCK:-}" > "$TEST_SSH_ADD_SOCKET"
+fi
+if [ "${SSH_AUTH_SOCK:-}" = "$HOME/.ssh/local-agent.sock" ] && [ -n "${TEST_LOCAL_AGENT_KEYS:-}" ]; then
+  agent_keys_file="$TEST_LOCAL_AGENT_KEYS"
+fi
+case "${1:-}" in
+  -L)
+    [ -n "$agent_keys_file" ] || exit 1
+    cat "$agent_keys_file"
+    ;;
+  -l)
+    [ -n "$agent_keys_file" ] && [ -s "$agent_keys_file" ]
+    ;;
+  *) exit 1 ;;
+esac

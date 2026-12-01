@@ -1,0 +1,7 @@
+#!/bin/bash
+case "$1" in
+  -l) [ -f "$TEST_CACHE_STATE" ] ;;
+  -D) rm -f "$TEST_CACHE_STATE" ;;
+  -t) cat >/dev/null; touch "$TEST_CACHE_STATE" ;;
+  *) exit 1 ;;
+esac

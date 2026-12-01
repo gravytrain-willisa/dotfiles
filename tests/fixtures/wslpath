@@ -1,0 +1,4 @@
+#!/bin/bash
+[ "$1" = -w ] || exit 1
+[ "${TEST_WSLPATH_FAIL:-0}" = 0 ] || exit 1
+printf '%s%s\n' "${TEST_WSLPATH_PREFIX:-}" "$2"

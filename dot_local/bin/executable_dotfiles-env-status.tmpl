@@ -2,11 +2,9 @@
 # Managed by chezmoi — edit dot_local/bin/executable_dotfiles-env-status.tmpl
 # in the dotfiles source repo, not this file directly.
 #
-# Read-only, non-interactive: reports whether the login caches that env.sh
-# loads into every shell are present and unexpired, and what a human needs to
-# run if not. Meant for agents/scripts that find a credential missing — they
-# can't answer 1Password's prompt, so the answer is always "ask the user to run
-# `login-all` in an interactive terminal". Exit 0 = everything fresh, 1 = not.
+# Read-only, non-interactive: reports whether the op/aws caches that env.sh
+# loads into every shell are present and unexpired, plus the selected SSH
+# agent mode. Exit 0 = required caches/mode are ready, 1 = a cache is missing.
 ttl="${DOTFILES_CACHE_TTL:-$(( {{ .credential_cache_hours }} * 3600 ))}"
 rc=0
 
@@ -32,11 +30,31 @@ check() {
 
 check "1Password env vars (GH_TOKEN, ...)" "$HOME/.cache/op-env-cache" "op-login"
 check "AWS credentials" "$HOME/.cache/aws-login-cache" "aws-login <profile>"
-if SSH_AUTH_SOCK="$HOME/.ssh/local-agent.sock" ssh-add -l >/dev/null 2>&1; then
-  echo "ok       SSH keys in local agent"
+if [ "${DOTFILES_SSH_USE_LOCAL_AGENT:-}" = 1 ]; then
+  if SSH_AUTH_SOCK="$HOME/.ssh/local-agent.sock" ssh-add -l >/dev/null 2>&1; then
+    echo "ok       SSH explicitly using local-agent cache"
+  else
+    echo "MISSING  SSH local-agent fallback selected but no keys are loaded — run: ssh-login"
+    rc=1
+  fi
 else
-  echo "MISSING  SSH keys in local agent (falls back to the 1Password agent) — ask the user to run: ssh-login"
-  rc=1
+{{- if and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower)) }}
+  if [ -x /mnt/c/Windows/System32/OpenSSH/ssh.exe ]; then
+    echo "ok       SSH using Windows OpenSSH / 1Password agent"
+  else
+    echo "MISSING  Windows OpenSSH not available; SSH direct access cannot be used"
+    rc=1
+  fi
+{{- else if eq .chezmoi.os "darwin" }}
+  if [ -S "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" ]; then
+    echo "ok       SSH using 1Password agent"
+  else
+    echo "MISSING  1Password SSH agent socket — enable the agent in 1Password"
+    rc=1
+  fi
+{{- else }}
+  echo "ok       SSH agent mode is managed by the host environment"
+{{- end }}
 fi
-[ "$rc" -ne 0 ] && echo "All of the above at once, in an interactive terminal: login-all"
+[ "$rc" -ne 0 ] && echo "Resolve the missing item in an interactive terminal; SSH's local-agent fallback is opt-in via ssh-login."
 exit "$rc"

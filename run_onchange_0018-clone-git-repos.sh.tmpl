@@ -12,9 +12,8 @@
 #
 # Clones over SSH, not `gh repo clone` — this deliberately doesn't depend on
 # the `gh` CLI being authenticated at all (and wouldn't even apply to a
-# non-GitHub host). SSH auth goes through the 1Password SSH agent (via Windows' ssh.exe on
-# WSL) from "1Password as SSH vault" above, which is already required for any git
-# push/pull regardless of host, so cloning works the moment that's set up.
+# non-GitHub host). Use the same Git SSH wrapper and key-pinning policy as
+# ordinary clones, even when this is the first chezmoi apply.
 #
 # Only clones repos that aren't already present — this is additive like the
 # other manifests (removing a line here doesn't delete an already-cloned
@@ -28,6 +27,7 @@
 # there's no stdin to answer it. Handled globally now via
 # `StrictHostKeyChecking accept-new` in private_dot_ssh/config.tmpl, so
 # nothing script-specific is needed here any more.
+{{ template "validate-git-ssh-accounts.tmpl" . }}
 set -euo pipefail
 
 # chezmoi runs this with bash, non-interactively — ~/.zshrc is never sourced,
@@ -35,29 +35,51 @@ set -euo pipefail
 # every clone below fails "Permission denied (publickey)".
 {{ template "ssh-agent-sock.sh.tmpl" . }}
 
-# Which ssh-add/ssh git should use. On WSL with no local agent key, that's
-# Windows' signed ssh-add.exe/ssh.exe (1Password's pipe). GIT_SSH_COMMAND is
-# set explicitly because ~/.gitconfig's core.sshCommand may not be applied
-# yet on a first run.
 _ssh_add=ssh-add
+_ssh_agent_source=system
+{{- if or (eq .chezmoi.os "darwin") (and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower))) }}
+_ssh_agent_source=1password
+{{- end }}
+if [ "${DOTFILES_SSH_USE_LOCAL_AGENT:-}" = 1 ]; then
+  _ssh_agent_source=local
+fi
 {{- if and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower)) }}
-if [ -n "${DOTFILES_WIN_OPENSSH:-}" ]; then
-  _ssh_add="$DOTFILES_WIN_OPENSSH/ssh-add.exe"
-  export GIT_SSH_COMMAND="$DOTFILES_WIN_OPENSSH/ssh.exe -o StrictHostKeyChecking=accept-new"
+if [ "$_ssh_agent_source" != local ]; then
+  if [ -n "$DOTFILES_WIN_OPENSSH" ]; then
+    _ssh_add="$DOTFILES_WIN_OPENSSH/ssh-add.exe"
+  else
+    _ssh_add=""
+  fi
 fi
 {{- end }}
-
-# Fail once, clearly, rather than as N identical clone failures — and before
-# creating any directories. Catches both "agent unreachable" and "agent
-# reachable but holds no keys" (ssh-add -l exits 2 and 1 respectively).
-if ! "$_ssh_add" -l >/dev/null 2>&1; then
-  echo "No SSH key available from the agent (SSH_AUTH_SOCK=${SSH_AUTH_SOCK:-<unset>}, ssh-add=$_ssh_add)." >&2
-  echo "Enable 1Password -> Settings -> Developer -> 'Use the SSH Agent' (a GUI" >&2
-  echo "toggle, it can't be scripted; on Windows also make sure the 'ssh-agent'" >&2
-  echo "service is stopped/disabled — see README), then re-run 'chezmoi apply -v' — a script" >&2
-  echo "that failed isn't recorded as having run, so it retries on its own." >&2
+if [ -z "$_ssh_add" ] || ! "$_ssh_add" -l >/dev/null 2>&1; then
+  echo "No SSH key available from the ${_ssh_agent_source} SSH agent." >&2
+  if [ "$_ssh_agent_source" = local ]; then
+    echo "Run 'ssh-login' to load a key into the local agent, then retry." >&2
+  else
+    echo "Enable 1Password -> Settings -> Developer -> \"Use the SSH Agent\"." >&2
+{{- if and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower)) }}
+    echo "On Windows, stop and disable the OpenSSH ssh-agent service so 1Password can own the agent pipe." >&2
+{{- end }}
+  fi
+  echo "Then re-run 'chezmoi apply -v'." >&2
   exit 1
 fi
+
+# Set explicitly because ~/.gitconfig's core.sshCommand may not be available
+# yet during the first apply. The wrapper's ssh variant preserves `-G` and
+# port handling while applying the same GitHub key pins as normal Git.
+export GIT_SSH_COMMAND="$HOME/.local/bin/git-ssh-with-agent"
+export GIT_SSH_VARIANT=ssh
+
+# Supply rewrites explicitly: ~/.gitconfig may not yet be installed on a first
+# apply. Git stores the canonical original URL, not the rewritten transport.
+git_rewrites=()
+{{- range $account := .git.ssh_accounts }}
+{{- $owner := $account.github_owner }}
+git_rewrites+=(-c "url.git@github.com-{{ $owner }}:{{ $owner }}/.insteadOf=git@github.com:{{ $owner }}/")
+git_rewrites+=(-c "url.ssh://git@github.com-{{ $owner }}/{{ $owner }}/.insteadOf=ssh://git@github.com/{{ $owner }}/")
+{{- end }}
 
 PROJECTS_DIR="$HOME/projects"
 mkdir -p "$PROJECTS_DIR"
@@ -72,15 +94,13 @@ while read -r url; do
     continue
   fi
   echo "Cloning $url into $dest..."
-  # Non-fatal per repo, matching the other manifest-driven scripts: the
-  # preflight above already proved the agent works, so a single failure here
-  # is that one repo (access not granted, renamed, deleted) and shouldn't
-  # abort the apply — and so the rest of the list — on its way past. The
-  # script still exits non-zero at the end if any clone failed, though (see
+  # Non-fatal per repo, matching the other manifest-driven scripts: a single
+  # failure here shouldn't abort the apply and the rest of the list.
+  # The script still exits non-zero at the end if any clone failed (see
   # below), so chezmoi retries it on the next apply rather than that repo
   # staying silently uncloned until git-repos.txt itself happens to change
   # again.
-  if ! git clone "$url" "$dest"; then
+  if ! git ${git_rewrites[@]+"${git_rewrites[@]}"} clone "$url" "$dest"; then
     echo "Failed to clone $url — skipping" >&2
     failures=$((failures + 1))
   fi

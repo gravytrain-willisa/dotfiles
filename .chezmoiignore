@@ -4,7 +4,9 @@
 {{- if not (and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower))) }}
 .local/bin/op
 .local/bin/aws-vault
+.local/bin/ssh
 {{- end }}
 {{- if ne .chezmoi.os "darwin" }}
 .zprofile
 {{- end }}
+tests

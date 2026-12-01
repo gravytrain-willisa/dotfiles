@@ -16,23 +16,163 @@
 # (publickey)" from the IDE while a terminal in the same WSL instance works
 # fine.
 #
-# The template below is shared with ~/.zshrc's own agent setup. It prefers
-# the local ssh-agent `ssh-login` loads keys into; when that holds no key
-# (WSL only) it sets DOTFILES_WIN_OPENSSH instead, and this wrapper runs
-# Microsoft's signed ssh.exe, which talks to 1Password's agent pipe natively
-# (there is no Linux-side relay any more — see the template for why). It
-# works without relying on any inherited environment, so it's correct no
-# matter how git itself was launched.
+# The template below is shared with ~/.zshrc's agent setup. It uses the
+# native 1Password socket on macOS and Microsoft's signed ssh.exe on WSL by
+# default; `ssh-login`'s local cache is used only when
+# DOTFILES_SSH_USE_LOCAL_AGENT=1. It works without relying on inherited
+# environment, so it's correct no matter how git itself was launched.
+{{ template "validate-git-ssh-accounts.tmpl" . }}
 {{ template "ssh-agent-sock.sh.tmpl" . }}
 
-{{- if and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower)) }}
+default_github_owner="{{ .git.default_ssh_owner }}"
+github_owner=""
+skip_next=0
+for arg in "$@"; do
+  if [ "$skip_next" -eq 1 ]; then
+    skip_next=0
+    continue
+  fi
+  case "$arg" in
+    -F|-I|-J|-b|-c|-e|-i|-j|-l|-m|-o|-p|-S|-w)
+      skip_next=1
+      ;;
+    git@github.com|github.com)
+      github_owner="$default_github_owner"
+      ;;
+{{ range $account := .git.ssh_accounts }}
+    git@github.com-{{ $account.github_owner }}|github.com-{{ $account.github_owner }})
+      github_owner="{{ $account.github_owner }}"
+      ;;
+{{ end }}
+  esac
+done
 
-# ssh.exe reads the Windows-side known_hosts/config, so a first connection to
-# a host would otherwise block on a host-key prompt; accept-new matches
-# private_dot_ssh/config.tmpl. Args pass through unchanged: git only hands
-# ssh a host and a remote command, never a WSL file path.
-if [ -n "${DOTFILES_WIN_OPENSSH:-}" ]; then
-  exec "$DOTFILES_WIN_OPENSSH/ssh.exe" -o StrictHostKeyChecking=accept-new "$@"
+{{- if and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower)) }}
+if [ -z "${DOTFILES_WIN_OPENSSH:-}" ] && [ "${DOTFILES_SSH_USE_LOCAL_AGENT:-}" != 1 ]; then
+  echo "git-ssh-with-agent: Windows OpenSSH is unavailable; refusing to try a different SSH key source." >&2
+  exit 1
 fi
 {{- end }}
-exec ssh "$@"
+
+if [ -z "$github_owner" ]; then
+{{- if and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower)) }}
+  if [ -n "${DOTFILES_WIN_OPENSSH:-}" ]; then
+    exec "$DOTFILES_WIN_OPENSSH/ssh.exe" -o StrictHostKeyChecking=accept-new "$@"
+  fi
+{{- end }}
+  exec /usr/bin/ssh "$@"
+fi
+
+key_label="$github_owner"
+expected_fingerprint=""
+case "$github_owner" in
+{{ range $account := .git.ssh_accounts }}
+  {{ $account.github_owner }}) expected_fingerprint="{{ $account.ssh_key_fingerprint }}" ;;
+{{ end }}
+  *)
+    echo "git-ssh-with-agent: no configured GitHub owner matches '$github_owner'." >&2
+    exit 1
+    ;;
+esac
+key_file_name="github-${github_owner}.pub"
+
+{{- if and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower)) }}
+if [ -n "${DOTFILES_WIN_OPENSSH:-}" ]; then
+  if ! agent_keys="$("$DOTFILES_WIN_OPENSSH/ssh-add.exe" -L 2>/dev/null)"; then
+    echo "git-ssh-with-agent: cannot read public keys from the 1Password Windows agent." >&2
+    exit 1
+  fi
+  agent_keys="$(printf '%s\n' "$agent_keys" | tr -d '\r')"
+else
+  if ! agent_keys="$(ssh-add -L 2>/dev/null)"; then
+    echo "git-ssh-with-agent: cannot read public keys from the explicitly selected local agent." >&2
+    exit 1
+  fi
+fi
+{{- else }}
+if ! agent_keys="$(ssh-add -L 2>/dev/null)"; then
+  echo "git-ssh-with-agent: cannot read public keys from the 1Password agent." >&2
+  exit 1
+fi
+{{- end }}
+
+match_count=0
+key_line=""
+while IFS= read -r candidate_key; do
+  [ -n "$candidate_key" ] || continue
+  candidate_fingerprint="$(printf '%s\n' "$candidate_key" | ssh-keygen -lf /dev/stdin 2>/dev/null | awk 'NR == 1 { print $2 }')"
+  if [ "$candidate_fingerprint" = "$expected_fingerprint" ]; then
+    match_count=$((match_count + 1))
+    key_line="$candidate_key"
+  fi
+done <<< "$agent_keys"
+if [ "$match_count" -ne 1 ]; then
+  echo "git-ssh-with-agent: expected one agent key matching the $key_label key fingerprint $expected_fingerprint, found $match_count; refusing to offer another key." >&2
+  exit 1
+fi
+fingerprint="$(printf '%s\n' "$key_line" | ssh-keygen -lf /dev/stdin 2>/dev/null | awk 'NR == 1 { print $2 }')"
+case "$fingerprint" in
+  SHA256:*) ;;
+  *)
+    echo "git-ssh-with-agent: could not verify the $key_label key fingerprint; expected $expected_fingerprint." >&2
+    exit 1
+    ;;
+esac
+if [ "$fingerprint" != "$expected_fingerprint" ]; then
+  echo "git-ssh-with-agent: $key_label key fingerprint $fingerprint does not match expected $expected_fingerprint; refusing to use this key." >&2
+  exit 1
+fi
+
+key_cache="$HOME/.cache/dotfiles/ssh-public-keys"
+if ! mkdir -p "$key_cache"; then
+  echo "git-ssh-with-agent: cannot create the public-key cache directory $key_cache." >&2
+  exit 1
+fi
+key_file="$key_cache/$key_file_name"
+tmp_key_file="$(mktemp "$key_cache/.github-key.XXXXXX")" || {
+  echo "git-ssh-with-agent: cannot create a temporary public-key file in $key_cache." >&2
+  exit 1
+}
+if ! printf '%s\n' "$key_line" >"$tmp_key_file"; then
+  rm -f "$tmp_key_file"
+  echo "git-ssh-with-agent: cannot write the public key for the $key_label key." >&2
+  exit 1
+fi
+if ! chmod 644 "$tmp_key_file"; then
+  rm -f "$tmp_key_file"
+  echo "git-ssh-with-agent: cannot set permissions on the public key for the $key_label key." >&2
+  exit 1
+fi
+cached_fingerprint="$(ssh-keygen -lf "$tmp_key_file" 2>/dev/null | awk 'NR == 1 { print $2 }')"
+if [ "$cached_fingerprint" != "$fingerprint" ]; then
+  rm -f "$tmp_key_file"
+  echo "git-ssh-with-agent: public-key fingerprint changed while preparing the $key_label key." >&2
+  exit 1
+fi
+if ! mv -f "$tmp_key_file" "$key_file"; then
+  rm -f "$tmp_key_file"
+  echo "git-ssh-with-agent: cannot publish the public key for the $key_label key." >&2
+  exit 1
+fi
+
+ssh_args=()
+for arg in "$@"; do
+  case "$arg" in
+{{ range $account := .git.ssh_accounts }}
+    git@github.com-{{ $account.github_owner }}) ssh_args+=(git@github.com) ;;
+    github.com-{{ $account.github_owner }}) ssh_args+=(github.com) ;;
+{{ end }}
+    *) ssh_args+=("$arg") ;;
+  esac
+done
+
+{{- if and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower)) }}
+if [ -n "${DOTFILES_WIN_OPENSSH:-}" ]; then
+  if ! win_key_file="$(wslpath -w "$key_file")"; then
+    echo "git-ssh-with-agent: cannot convert the public-key path for Windows OpenSSH." >&2
+    exit 1
+  fi
+  exec "$DOTFILES_WIN_OPENSSH/ssh.exe" -F NUL -o StrictHostKeyChecking=accept-new -i "$win_key_file" -o IdentitiesOnly=yes "${ssh_args[@]}"
+fi
+{{- end }}
+exec /usr/bin/ssh -F /dev/null -o StrictHostKeyChecking=accept-new -i "$key_file" -o IdentitiesOnly=yes "${ssh_args[@]}"

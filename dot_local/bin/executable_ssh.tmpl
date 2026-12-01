@@ -1,0 +1,57 @@
+#!/bin/bash
+# Managed by chezmoi. WSL's PATH-based SSH uses signed Windows OpenSSH so it
+# can reach 1Password; ssh-login explicitly switches back to Linux OpenSSH.
+{{ template "ssh-agent-sock.sh.tmpl" . }}
+
+if [ "${DOTFILES_SSH_USE_LOCAL_AGENT:-}" = 1 ]; then
+  exec /usr/bin/ssh "$@"
+fi
+if [ -z "${DOTFILES_WIN_OPENSSH:-}" ]; then
+  echo "ssh: Windows OpenSSH is unavailable; run ssh-login to explicitly use the Linux agent instead." >&2
+  exit 1
+fi
+
+path_option=""
+skip_next=0
+loopback_warning=0
+for arg in "$@"; do
+  if [ "$skip_next" -eq 1 ]; then
+    skip_next=0
+    continue
+  fi
+  if [ -n "$path_option" ]; then
+    case "$arg" in
+      /*|\~*)
+        echo "ssh: $path_option uses a Linux path that Windows OpenSSH cannot interpret; use ssh-login or a Windows path." >&2
+        exit 1
+        ;;
+    esac
+    path_option=""
+    continue
+  fi
+  case "$arg" in
+    -F|-i|-S|-E) path_option="$arg" ;;
+    -F/*|-i/*|-S/*|-E/*|-F\~*|-i\~*|-S\~*|-E\~*)
+      echo "ssh: Linux filesystem paths in SSH options are not supported by Windows OpenSSH; use ssh-login or a Windows path." >&2
+      exit 1
+      ;;
+    -L)
+      if [ "$loopback_warning" -eq 0 ]; then
+        echo "ssh: Windows local forwards may not be reachable from WSL loopback; use ssh-login for WSL-local tunnels." >&2
+        loopback_warning=1
+      fi
+      skip_next=1
+      ;;
+    -L*)
+      if [ "$loopback_warning" -eq 0 ]; then
+        echo "ssh: Windows local forwards may not be reachable from WSL loopback; use ssh-login for WSL-local tunnels." >&2
+        loopback_warning=1
+      fi
+      ;;
+    -B|-b|-c|-D|-e|-I|-J|-l|-m|-O|-o|-p|-Q|-R|-W|-w) skip_next=1 ;;
+    --) break ;;
+    -*) ;;
+    *) break ;;
+  esac
+done
+exec "$DOTFILES_WIN_OPENSSH/ssh.exe" "$@"

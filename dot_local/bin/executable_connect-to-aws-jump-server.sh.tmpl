@@ -108,4 +108,29 @@ if [ -n "$REDIS_PREFIX_BASE" ]; then
 fi
 
 echo "Connecting to ${CLUSTER_ID} (${ENDPOINT}) via jump box ${JUMP_IP}..."
-ssh -o StrictHostKeyChecking=accept-new -N "${TUNNELS[@]}" {{ .rds.jump_user }}@"${JUMP_IP}"
+{{- if and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower)) }}
+if [ "${DOTFILES_JUMP_USE_WINDOWS_SSH:-}" = 1 ]; then
+  ssh_command="$HOME/.local/bin/ssh"
+  use_windows_ssh=1
+else
+  ssh_command=/usr/bin/ssh
+  if ! SSH_AUTH_SOCK="$HOME/.ssh/local-agent.sock" ssh-add -l >/dev/null 2>&1; then
+    echo "No keys are loaded in the WSL local SSH agent; run 'ssh-login' first. For Windows-side database clients, set DOTFILES_JUMP_USE_WINDOWS_SSH=1." >&2
+    exit 1
+  fi
+  SSH_AUTH_SOCK="$HOME/.ssh/local-agent.sock"
+  export SSH_AUTH_SOCK
+  use_windows_ssh=0
+fi
+{{- else }}
+ssh_command=ssh
+{{- end }}
+{{- if and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower)) }}
+if [ "$use_windows_ssh" -eq 1 ]; then
+  DOTFILES_SSH_USE_LOCAL_AGENT= "$ssh_command" -o StrictHostKeyChecking=accept-new -N "${TUNNELS[@]}" {{ .rds.jump_user }}@"${JUMP_IP}"
+else
+  "$ssh_command" -o StrictHostKeyChecking=accept-new -N "${TUNNELS[@]}" {{ .rds.jump_user }}@"${JUMP_IP}"
+fi
+{{- else }}
+"$ssh_command" -o StrictHostKeyChecking=accept-new -N "${TUNNELS[@]}" {{ .rds.jump_user }}@"${JUMP_IP}"
+{{- end }}
