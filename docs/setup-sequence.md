@@ -1579,6 +1579,7 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     intentionally separate from WSL's Linux Git config. On Windows,
     [`.chezmoiignore`](../.chezmoiignore) excludes Unix provisioning and
     unrelated dotfiles; only `~/.gitconfig`,
+    `~/.config/git/windows-wsl.gitconfig`,
     [`dot_config/git/windows-refresh.ps1.tmpl`](../dot_config/git/windows-refresh.ps1.tmpl),
     and [`run_after_0027-windows-git.ps1.tmpl`](../run_after_0027-windows-git.ps1.tmpl)
     are applied. The refresh script regenerates author profiles and an
@@ -1595,6 +1596,34 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     SSH config includes the `.ssh\config` under chezmoi's home; GitHub entries
     from that file are excluded so the configured identities remain pinned.
 
+    Git for Windows 2.46.0 or newer also trusts repositories under
+    `//wsl.localhost/*`; Git 2.46 introduced optional `safe.directory`
+    leading-path matches (see the
+    [release notes](https://github.com/git/git/blob/v2.46.0/Documentation/RelNotes/2.46.0.txt)).
+    This covers repositories across all exposed distributions and users. The
+    `//wsl$/` spelling and mapped drives do not match either rule; use
+    `//wsl.localhost/` paths for both. With older Git, upgrade or maintain
+    exact repository paths in a separate, unmanaged protected config that
+    Windows Git reads. Do not use `*`, which trusts every repository; an empty
+    `safe.directory` entry resets the list and clears entries configured earlier.
+    A case-insensitive `gitdir/i` include applies `core.eol=lf` only when the
+    repository's Git directory is under `//wsl.localhost/`. This is a checkout
+    default only for files with text conversion enabled (`text`, or text
+    detected by `text=auto`); files without text conversion are not changed by
+    `core.eol`. It does not rewrite existing files, and repository config and
+    attributes may override or disable conversion. Linked worktrees match by
+    their Git directory path.
+
+    Windows Git cannot reliably observe Unix executable bits through WSL
+    paths. A Linux-created repository with local `core.filemode=true` may show
+    executable files as mode-only changes (`100755` to `100644`) in Windows
+    Git or TortoiseGit. Do not stage or commit those changes from Windows; use
+    WSL's Linux Git for commits in repositories with executable files. Do not
+    set `core.filemode=false` in the shared repository config: Linux Git reads
+    that same file and would stop tracking executable changes. TortoiseGit's
+    UI behavior is not covered by the `git.exe` tests; follow the manual check
+    in [`docs/windows-git-testing.md`](windows-git-testing.md#tortoisegit-manual-check).
+
     If the agent is unavailable, profile and routing generation still
     completes and apply reports a warning; the next apply retries. Run
     `$homeDir = (chezmoi execute-template '{{ .chezmoi.homeDir }}').Trim()`
@@ -1602,9 +1631,10 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     PowerShell after unlocking 1Password. Manual refresh returns failure if a
     configured fingerprint is missing or duplicated, and does not substitute a different
     owner's key. Before the first `chezmoi init`, authenticate Git to this
-    private repository independently (for example, point `GIT_SSH` at
-    Windows OpenSSH and verify `ssh -T git@github.com`) because the managed
-    config does not exist until after the clone.
+    private repository independently because the managed config does not
+    exist until after the clone. Use Windows OpenSSH with the temporary
+    `GIT_SSH_COMMAND` bootstrap and `chezmoi init --ssh` described in the
+    README; verify `ssh -T git@github.com` identifies the expected owner.
     For a complete native Windows installation and test walkthrough, see
     [`README.md`](../README.md#native-windows-git) and
     [`docs/windows-git-testing.md`](windows-git-testing.md).

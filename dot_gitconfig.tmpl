@@ -91,6 +91,13 @@
   # worked fine. See dot_local/bin/executable_git-ssh-with-agent.tmpl.
   sshCommand = {{ .chezmoi.homeDir }}/.local/bin/git-ssh-with-agent
 {{- end }}
+{{- if eq .chezmoi.os "windows" }}
+[safe]
+  directory = //wsl.localhost/*
+
+[includeIf "gitdir/i://wsl.localhost/**"]
+  path = {{ $gitHome }}/.config/git/windows-wsl.gitconfig
+{{- end }}
 [ssh]
   # Git may probe custom SSH commands with -G and uses this variant to preserve
   # OpenSSH's -p/port handling when the command is our wrapper.
