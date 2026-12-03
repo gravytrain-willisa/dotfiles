@@ -4,13 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this repo is
 
-A [chezmoi](https://www.chezmoi.io/) source repo that provisions a dev environment on macOS and WSL2 Ubuntu (`gravytrain-willisa/dotfiles`). There is no application code, build, or test suite — "development" here means editing chezmoi-templated dotfiles and provisioning scripts, and the way to verify a change is to render/apply it with chezmoi, not to run a test command.
+A [chezmoi](https://www.chezmoi.io/) source repo that provisions a full dev environment on macOS and WSL2 Ubuntu, plus a Git-only native Windows mode (`gravytrain-willisa/dotfiles`). There is no application code or build; tests live under `tests/`, and changes should be validated with the relevant test plus chezmoi template rendering.
 
-Real development is assumed to happen inside WSL2/macOS, never under `/mnt/c/...` long-term — see the "Notes" section of [README.md](README.md).
+The full development environment is intended for WSL2/macOS, not native Windows; Windows support is limited to Git configuration. Avoid keeping WSL project checkouts under `/mnt/c/...` long-term — see the "Notes" section of [README.md](README.md).
 
 ## Commands
 
-No chezmoi/Go toolchain directly in a Windows checkout (verify with `which chezmoi` before assuming otherwise), but if WSL2 is available on the machine, chezmoi is normally installed there and can render/verify a template edit without applying it — side-effect-free, doesn't touch the user's real config:
+A native Windows Git-only setup requires Git for Windows and chezmoi to be installed in Windows; the full provisioning setup runs in WSL2 or macOS. WSL2 can also render and verify a template edit from a Windows-side checkout without applying it — side-effect-free, doesn't touch the user's real config:
 
 ```bash
 wsl.exe -e bash -lc 'chezmoi --source=/mnt/c/path/to/dotfiles execute-template < some-file.tmpl'
@@ -72,7 +72,7 @@ chezmoi's filename prefixes are load-bearing, not decorative:
 
 ### Scripts must stay bash 3.2-compatible
 
-Every script here starts `#!/bin/bash` — an absolute path, deliberately. `#!/usr/bin/env bash` would break the bootstrap, since `run_once_before_0000-configure-sudo-timeout` and `run_once_before_0001-install-zsh` run before Homebrew exists.
+Every Unix shell script here starts `#!/bin/bash` — an absolute path, deliberately. `#!/usr/bin/env bash` would break the bootstrap, since `run_once_before_0000-configure-sudo-timeout` and `run_once_before_0001-install-zsh` run before Homebrew exists. Native Windows Git-only mode also has a PowerShell refresh hook (`run_after_0027-windows-git.ps1.tmpl`); don't apply the Bash constraint to that script.
 
 On macOS that means **bash 3.2.57 (2007)**, the last GPLv2 release, which is what Apple still ships. `/bin/bash` is on the read-only signed system volume and cannot be replaced; `bash` in `brew-packages.txt` installs to `/opt/homebrew/bin/bash` and does **not** change what these scripts run under. So the lowest common denominator is 3.2, not whatever `bash --version` reports in your WSL shell.
 

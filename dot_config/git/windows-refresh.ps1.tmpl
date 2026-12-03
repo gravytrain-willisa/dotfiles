@@ -1,0 +1,232 @@
+{{- template "validate-git-ssh-accounts.tmpl" . -}}
+{{- $signCommits := and (hasKey .git "sign_commits") .git.sign_commits -}}
+{{- $accounts := .git.ssh_accounts -}}
+param(
+    [switch]$DuringApply,
+    [string]$ProfilePath = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{{ .chezmoi.homeDir | b64enc }}')),
+    [string]$SshAddPath = "$env:WINDIR\System32\OpenSSH\ssh-add.exe",
+    [string]$SshKeygenPath = "$env:WINDIR\System32\OpenSSH\ssh-keygen.exe"
+)
+
+$ErrorActionPreference = 'Stop'
+$gitCommand = Get-Command git.exe -ErrorAction SilentlyContinue
+if ($null -eq $gitCommand) {
+    throw 'Windows Git was not found on PATH. Install Git for Windows and retry.'
+}
+
+$gitDir = Join-Path $ProfilePath '.config\git'
+$identityDir = Join-Path $gitDir 'identities'
+$sshKeyDir = Join-Path $gitDir 'ssh_keys'
+$signingKeyDir = Join-Path $gitDir 'signing_keys'
+foreach ($directory in @($identityDir, $sshKeyDir, $signingKeyDir)) {
+    New-Item -ItemType Directory -Path $directory -Force | Out-Null
+}
+
+function Write-AtomicText {
+    param([string]$Path, [string]$Content)
+
+    $directory = Split-Path -Parent $Path
+    $temporaryPath = Join-Path $directory ".$([IO.Path]::GetFileName($Path)).$([guid]::NewGuid().ToString('N')).tmp"
+    try {
+        [IO.File]::WriteAllText($temporaryPath, $Content, [Text.UTF8Encoding]::new($false))
+        Move-Item -LiteralPath $temporaryPath -Destination $Path -Force
+    }
+    catch {
+        Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue
+        throw
+    }
+}
+
+function Invoke-GitConfig {
+    param([string[]]$GitArguments)
+
+    & $gitCommand.Source config @GitArguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "git config failed with exit code $LASTEXITCODE."
+    }
+}
+
+function Get-KeySuffix {
+    param([string]$Fingerprint)
+
+    return $Fingerprint.Substring(7).Replace('+', '-').Replace('/', '_')
+}
+
+$accounts = @(
+{{- range $index, $account := $accounts }}
+    @{
+        Owner = '{{ $account.github_owner }}'
+        Name = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{{ $account.name | b64enc }}'))
+        Email = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{{ $account.email | b64enc }}'))
+        TransportFingerprint = '{{ $account.ssh_key_fingerprint }}'
+        SigningFingerprint = '{{ if hasKey $account "signing_key_fingerprint" }}{{ $account.signing_key_fingerprint }}{{ else }}{{ $account.ssh_key_fingerprint }}{{ end }}'
+    }
+{{- if lt $index (sub (len $accounts) 1) }},{{ end }}
+{{- end }}
+)
+
+$signCommits = ${{ if $signCommits }}true{{ else }}false{{ end }}
+$utf8WithoutBom = [Text.UTF8Encoding]::new($false)
+foreach ($account in $accounts) {
+    $identityPath = Join-Path $identityDir $account.Owner
+    $identityTemp = Join-Path $identityDir ".$($account.Owner).$([guid]::NewGuid().ToString('N')).tmp"
+    [IO.File]::WriteAllText($identityTemp, '', $utf8WithoutBom)
+    try {
+        Invoke-GitConfig -GitArguments @('--file', $identityTemp, 'user.name', $account.Name)
+        Invoke-GitConfig -GitArguments @('--file', $identityTemp, 'user.email', $account.Email)
+        if ($signCommits) {
+            $signingKeyPath = (Join-Path $signingKeyDir "$(Get-KeySuffix $account.SigningFingerprint).pub").Replace('\', '/')
+            Invoke-GitConfig -GitArguments @('--file', $identityTemp, 'user.signingkey', $signingKeyPath)
+        }
+        Move-Item -LiteralPath $identityTemp -Destination $identityPath -Force
+    }
+    catch {
+        Remove-Item -LiteralPath $identityTemp -Force -ErrorAction SilentlyContinue
+        throw
+    }
+}
+
+$sshConfigLines = [Collections.Generic.List[string]]::new()
+$userSshConfig = (Join-Path $ProfilePath '.ssh\config').Replace('\', '/')
+$sshConfigLines.Add('Host * !github.com !github.com-*')
+$sshConfigLines.Add("  Include `"$userSshConfig`"")
+$sshConfigLines.Add('')
+foreach ($account in $accounts) {
+    $suffix = Get-KeySuffix $account.TransportFingerprint
+    $publicKeyPath = (Join-Path $sshKeyDir "$suffix.pub").Replace('\', '/')
+    $sshConfigLines.Add("Host github.com-$($account.Owner)")
+    $sshConfigLines.Add('  HostName github.com')
+    $sshConfigLines.Add('  User git')
+    $sshConfigLines.Add("  IdentityFile `"$publicKeyPath`"")
+    $sshConfigLines.Add('  IdentitiesOnly yes')
+    $sshConfigLines.Add('  StrictHostKeyChecking accept-new')
+    $sshConfigLines.Add('')
+}
+$defaultAccount = $accounts | Where-Object { $_.Owner -ceq '{{ .git.default_ssh_owner }}' } | Select-Object -First 1
+$defaultPublicKeyPath = (Join-Path $sshKeyDir "$(Get-KeySuffix $defaultAccount.TransportFingerprint).pub").Replace('\', '/')
+$sshConfigLines.Add('Host github.com')
+$sshConfigLines.Add('  HostName github.com')
+$sshConfigLines.Add('  User git')
+$sshConfigLines.Add("  IdentityFile `"$defaultPublicKeyPath`"")
+$sshConfigLines.Add('  IdentitiesOnly yes')
+$sshConfigLines.Add('  StrictHostKeyChecking accept-new')
+$sshConfigLines.Add('')
+Write-AtomicText -Path (Join-Path $gitDir 'windows_ssh_config') -Content (($sshConfigLines -join "`n") + "`n")
+
+$expectedFingerprints = [Collections.Generic.List[string]]::new()
+foreach ($account in $accounts) {
+    if (-not $expectedFingerprints.Contains($account.TransportFingerprint)) {
+        $expectedFingerprints.Add($account.TransportFingerprint)
+    }
+    if ($signCommits -and -not $expectedFingerprints.Contains($account.SigningFingerprint)) {
+        $expectedFingerprints.Add($account.SigningFingerprint)
+    }
+}
+
+$keyRecords = @()
+$refreshFailed = $false
+$agentAvailable = $false
+try {
+    if (-not (Test-Path -LiteralPath $SshAddPath)) {
+        throw "Windows OpenSSH ssh-add.exe was not found at '$SshAddPath'."
+    }
+    if (-not (Test-Path -LiteralPath $SshKeygenPath)) {
+        throw "Windows OpenSSH ssh-keygen.exe was not found at '$SshKeygenPath'."
+    }
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $agentOutput = & $SshAddPath -L 2>&1
+        $agentExitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    $agentHasNoIdentities = ($agentExitCode -ne 0) -and (($agentOutput -join "`n") -match '(?i)The agent has no identities\.')
+    if ($agentExitCode -ne 0 -and -not $agentHasNoIdentities) {
+        throw 'Cannot read public keys from the Windows SSH agent. Unlock 1Password and enable its SSH agent.'
+    }
+    if ($agentHasNoIdentities) {
+        $agentOutput = @()
+    }
+    foreach ($publicKey in $agentOutput) {
+        $publicKey = ([string]$publicKey).Trim()
+        if ($publicKey -notmatch '^(ssh-|ecdsa-|sk-)[A-Za-z0-9@._+-]*\s+[A-Za-z0-9+/=]+(?:\s+.*)?$') {
+            continue
+        }
+        $temporaryKeyPath = Join-Path $sshKeyDir ".dotfiles-ssh-key-$([guid]::NewGuid().ToString('N')).pub"
+        try {
+            [IO.File]::WriteAllText($temporaryKeyPath, $publicKey + "`n", $utf8WithoutBom)
+            $fingerprintOutput = & $SshKeygenPath -lf $temporaryKeyPath -E sha256 2>$null
+            $keygenExitCode = $LASTEXITCODE
+            if ($keygenExitCode -eq 0 -and ($fingerprintOutput -join ' ') -match '(SHA256:[A-Za-z0-9+/]{43})') {
+                $keyRecords += [pscustomobject]@{ Fingerprint = $Matches[1]; PublicKey = $publicKey }
+            }
+        }
+        finally {
+            Remove-Item -LiteralPath $temporaryKeyPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+    $agentAvailable = $true
+}
+catch {
+    Write-Warning "Git identities and routing are ready, but Windows SSH agent refresh failed: $($_.Exception.Message)"
+    $refreshFailed = $true
+}
+
+$verifiedKeys = @()
+if (-not $refreshFailed) {
+    foreach ($fingerprint in $expectedFingerprints) {
+        $found = @($keyRecords | Where-Object { $_.Fingerprint -ceq $fingerprint })
+        if ($found.Count -ne 1) {
+            Write-Warning "Expected exactly one Windows SSH agent key with fingerprint $fingerprint; found $($found.Count). No different key will be used."
+            $refreshFailed = $true
+            $keyFileName = "$(Get-KeySuffix $fingerprint).pub"
+            foreach ($directory in @($sshKeyDir, $signingKeyDir)) {
+                $cachedKey = Join-Path $directory $keyFileName
+                if (Test-Path -LiteralPath $cachedKey) {
+                    Remove-Item -LiteralPath $cachedKey -Force
+                }
+            }
+            continue
+        }
+        $verifiedKeys += [pscustomobject]@{ Fingerprint = $fingerprint; PublicKey = $found[0].PublicKey }
+    }
+}
+
+foreach ($account in $accounts) {
+    $transport = @($verifiedKeys | Where-Object { $_.Fingerprint -ceq $account.TransportFingerprint })
+    if ($transport.Count -eq 1) {
+        $path = Join-Path $sshKeyDir "$(Get-KeySuffix $account.TransportFingerprint).pub"
+        Write-AtomicText -Path $path -Content ($transport[0].PublicKey + "`n")
+    }
+}
+
+if ($signCommits) {
+    $allowedSigners = [Collections.Generic.List[string]]::new()
+    foreach ($account in $accounts) {
+        $signing = @($verifiedKeys | Where-Object { $_.Fingerprint -ceq $account.SigningFingerprint })
+        if ($signing.Count -eq 1) {
+            $path = Join-Path $signingKeyDir "$(Get-KeySuffix $account.SigningFingerprint).pub"
+            Write-AtomicText -Path $path -Content ($signing[0].PublicKey + "`n")
+            $allowedSigners.Add("$($account.Email) namespaces=`"git`" $($signing[0].PublicKey)")
+        }
+    }
+    if ($agentAvailable) {
+        $allowedSignersContent = ''
+        if ($allowedSigners.Count -gt 0) {
+            $allowedSignersContent = ($allowedSigners -join "`n") + "`n"
+        }
+        Write-AtomicText -Path (Join-Path $gitDir 'allowed_signers') -Content $allowedSignersContent
+    }
+}
+
+if ($refreshFailed) {
+    Write-Warning 'Retry after unlocking 1Password or selecting an agent containing the configured fingerprints; run windows-refresh.ps1 manually to refresh now.'
+    if (-not $DuringApply) {
+        exit 1
+    }
+}
+else {
+    Write-Output 'Windows Git identities, SSH routing, and configured public keys are up to date.'
+}

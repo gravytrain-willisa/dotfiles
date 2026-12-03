@@ -4,25 +4,30 @@
 {{ template "validate-git-ssh-accounts.tmpl" . }}
 {{- $signCommits := and (hasKey .git "sign_commits") .git.sign_commits -}}
 {{- $defaultOwner := .git.default_ssh_owner }}
+{{- $windowsDir := (env "WINDIR" | default "C:/Windows" | replace "\\" "/") }}
+{{- $gitHome := "~" -}}
+{{- if eq .chezmoi.os "windows" -}}
+{{- $gitHome = (.chezmoi.homeDir | replace "\\" "/") -}}
+{{- end }}
 # The generated default profile is the fallback identity for repositories
 # without a configured GitHub-owner URL. Conditional profiles match the
 # canonical URL stored in each remote before Git applies URL rewrites.
 [include]
-  path = ~/.config/git/identities/{{ $defaultOwner }}
+  path = {{ $gitHome }}/.config/git/identities/{{ $defaultOwner }}
 {{- range $account := .git.ssh_accounts }}
 {{- $owner := $account.github_owner }}
 {{- if ne $owner $defaultOwner }}
 
 [includeIf "hasconfig:remote.*.url:git@github.com:{{ $owner }}/**"]
-  path = ~/.config/git/identities/{{ $owner }}
+  path = {{ $gitHome }}/.config/git/identities/{{ $owner }}
 [includeIf "hasconfig:remote.*.url:ssh://git@github.com/{{ $owner }}/**"]
-  path = ~/.config/git/identities/{{ $owner }}
+  path = {{ $gitHome }}/.config/git/identities/{{ $owner }}
 [includeIf "hasconfig:remote.*.url:https://github.com/{{ $owner }}/**"]
-  path = ~/.config/git/identities/{{ $owner }}
+  path = {{ $gitHome }}/.config/git/identities/{{ $owner }}
 [includeIf "hasconfig:remote.*.url:git@github.com-{{ $owner }}:{{ $owner }}/**"]
-  path = ~/.config/git/identities/{{ $owner }}
+  path = {{ $gitHome }}/.config/git/identities/{{ $owner }}
 [includeIf "hasconfig:remote.*.url:ssh://git@github.com-{{ $owner }}/{{ $owner }}/**"]
-  path = ~/.config/git/identities/{{ $owner }}
+  path = {{ $gitHome }}/.config/git/identities/{{ $owner }}
 {{- end }}
 {{- end }}
 {{- range $account := .git.ssh_accounts }}
@@ -36,8 +41,8 @@
 {{- if $signCommits }}
 
 # Each generated owner profile selects its own public signing key. The
-# refresh helper writes public keys from the selected SSH agent into
-# ~/.config/git/signing_keys and rebuilds allowed_signers for every identity.
+# refresh helper writes public keys from the selected SSH agent into the
+# managed .config/git/signing_keys directory and rebuilds allowed_signers.
 [gpg]
   format = ssh
 [gpg "ssh"]
@@ -46,8 +51,11 @@
   # U, `git verify-commit` exits non-zero) and `git log --show-signature`
   # errors that this setting needs configuring — which reads like signing
   # is broken when it isn't. Generated from every account by
-  # run_onchange_0025-fetch-git-signing-key.sh.tmpl.
-  allowedSignersFile = ~/.config/git/allowed_signers
+  # the platform's Git signing-key refresh script.
+  allowedSignersFile = {{ $gitHome }}/.config/git/allowed_signers
+{{- if eq .chezmoi.os "windows" }}
+  program = {{ printf "%s/System32/OpenSSH/ssh-keygen.exe" $windowsDir | quote }}
+{{- else }}
   # gpg.ssh.program is what git actually invokes to sign (`ssh-keygen -Y
   # sign`) — a separate code path from core.sshCommand/transport below, and
   # it reads SSH_AUTH_SOCK straight from the process environment rather than
@@ -58,19 +66,20 @@
   # with the transport fix in place. See
   # dot_local/bin/executable_git-ssh-sign-with-agent.tmpl.
   program = {{ .chezmoi.homeDir }}/.local/bin/git-ssh-sign-with-agent
+{{- end }}
 [commit]
   gpgsign = true
 {{- end }}
 [core]
-  # false, not true, now that all real dev work happens inside WSL/macOS's
-  # own filesystem rather than native Windows tooling touching checked-out
-  # files directly (see README, "Filesystem placement" doc reference) —
-  # autocrlf's CRLF<->LF conversion exists to paper over Windows-native
-  # tools/editors that write CRLF, and nothing in this setup does that
-  # anymore. Per-repo .gitattributes (`* text=auto eol=lf`) is the actual
-  # enforcement backstop; this just stops git from doing its own
-  # additional, redundant conversion on top of that.
+  # Keep Git's implicit CRLF conversion disabled on every platform; repository
+  # .gitattributes (`* text=auto eol=lf`) is the line-ending policy, including
+  # for native Windows Git, and autocrlf would add a second conversion layer.
   autocrlf = false
+{{- if eq .chezmoi.os "windows" }}
+  # Native Windows Git uses OpenSSH directly; this dedicated config pins
+  # GitHub aliases to the verified public keys exposed by the 1Password agent.
+  sshCommand = {{ printf "\"%s/System32/OpenSSH/ssh.exe\" -F \"%s/.config/git/windows_ssh_config\"" $windowsDir (.chezmoi.homeDir | replace "\\" "/") | quote }}
+{{- else }}
   # Routes every ssh git does through a wrapper that selects the agent
   # itself (1Password by default; local ssh-login cache only when explicitly
   # selected) rather than trusting SSH_AUTH_SOCK to already be in the
@@ -81,6 +90,7 @@
   # (publickey)" from the IDE while a terminal in the same WSL instance
   # worked fine. See dot_local/bin/executable_git-ssh-with-agent.tmpl.
   sshCommand = {{ .chezmoi.homeDir }}/.local/bin/git-ssh-with-agent
+{{- end }}
 [ssh]
   # Git may probe custom SSH commands with -G and uses this variant to preserve
   # OpenSSH's -p/port handling when the command is our wrapper.
