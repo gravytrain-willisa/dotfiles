@@ -21,6 +21,7 @@ real_fingerprint="$(ssh-keygen -lf "$tmp/real-test-key.pub" -E sha256 | awk '{pr
 real_override="$(printf "$override_format" true "$real_fingerprint" "$real_fingerprint" "$real_fingerprint" "$real_fingerprint" "$real_fingerprint" "$real_fingerprint")"
 
 chezmoi --source="$root" --override-data "$signed_override" execute-template < "$root/dot_gitconfig.tmpl" > "$tmp/windows.gitconfig"
+chezmoi --source="$root" --override-data '{"chezmoi":{"os":"linux","homeDir":"/home/dotfiles-test"}}' execute-template < "$root/dot_gitconfig.tmpl" > "$tmp/linux.gitconfig"
 chezmoi --source="$root" --override-data "$signed_override" execute-template < "$root/dot_config/git/windows-refresh.ps1.tmpl" > "$tmp/windows-refresh.ps1"
 chezmoi --source="$root" --override-data "$unsigned_override" execute-template < "$root/dot_gitconfig.tmpl" > "$tmp/windows-unsigned.gitconfig"
 chezmoi --source="$root" --override-data "$unsigned_override" execute-template < "$root/dot_config/git/windows-refresh.ps1.tmpl" > "$tmp/windows-refresh-unsigned.ps1"
@@ -42,7 +43,7 @@ esac
 windows_scripts="$(chezmoi --source="$root" --destination="$tmp/destination" --override-data "$signed_override" managed --include=scripts)"
 test "$windows_scripts" = '0027-windows-git.ps1' || { printf 'Unexpected Windows scripts:\n%s\n' "$windows_scripts" >&2; exit 1; }
 windows_files="$(chezmoi --source="$root" --destination="$tmp/destination" --override-data "$signed_override" managed --include=files)"
-test "$windows_files" = $'.config/git/windows-refresh.ps1\n.gitconfig' || { printf 'Unexpected Windows files:\n%s\n' "$windows_files" >&2; exit 1; }
+test "$windows_files" = $'.config/git/windows-refresh.ps1\n.config/git/windows-wsl.gitconfig\n.gitconfig' || { printf 'Unexpected Windows files:\n%s\n' "$windows_files" >&2; exit 1; }
 for platform in linux darwin; do
     scripts="$(chezmoi --source="$root" --destination="$tmp/destination" --override-data "{\"chezmoi\":{\"os\":\"$platform\"}}" managed --include=scripts)"
     case "$scripts" in
@@ -50,7 +51,7 @@ for platform in linux darwin; do
     esac
     files="$(chezmoi --source="$root" --destination="$tmp/destination" --override-data "{\"chezmoi\":{\"os\":\"$platform\"}}" managed --include=files)"
     case "$files" in
-        *.config/git/windows-refresh.ps1*) printf '%s unexpectedly manages the Windows refresh file\n' "$platform" >&2; exit 1 ;;
+        *.config/git/windows-refresh.ps1*|*.config/git/windows-wsl.gitconfig*) printf '%s unexpectedly manages a Windows Git config file\n' "$platform" >&2; exit 1 ;;
     esac
 done
 
@@ -60,6 +61,14 @@ git config --file "$tmp/windows-unsigned.gitconfig" --list >/dev/null
 expected_ssh_command='"C:/Windows/System32/OpenSSH/ssh.exe" -F "C:/Users/Windows Git Test/.config/git/windows_ssh_config"'
 test "$(git config --file "$tmp/windows.gitconfig" --get core.sshCommand)" = "$expected_ssh_command"
 test "$(git config --file "$tmp/windows.gitconfig" --get gpg.ssh.program)" = 'C:/Windows/System32/OpenSSH/ssh-keygen.exe'
+test "$(git config --file "$tmp/windows.gitconfig" --get safe.directory)" = '//wsl.localhost/*'
+grep -F '[includeIf "gitdir/i://wsl.localhost/**"]' "$tmp/windows.gitconfig" >/dev/null
+test "$(git config --file "$tmp/windows.gitconfig" --get 'includeIf.gitdir/i://wsl.localhost/**.path')" = 'C:/Users/Windows Git Test/.config/git/windows-wsl.gitconfig'
+test "$(git config --file "$root/dot_config/git/windows-wsl.gitconfig" --get core.eol)" = lf
+if grep -F '[includeIf "gitdir/i://wsl.localhost/**"]' "$tmp/linux.gitconfig" >/dev/null || grep -F '[safe]' "$tmp/linux.gitconfig" >/dev/null; then
+    printf 'Unix Git config unexpectedly includes the native Windows WSL settings\n' >&2
+    exit 1
+fi
 test "$(git config --file "$tmp/windows.gitconfig" --get include.path)" = 'C:/Users/Windows Git Test/.config/git/identities/work'
 test "$(git config --file "$tmp/windows.gitconfig" --get gpg.ssh.allowedSignersFile)" = 'C:/Users/Windows Git Test/.config/git/allowed_signers'
 test "$(git config --file "$tmp/windows.gitconfig" --get gpg.format)" = ssh
@@ -91,6 +100,20 @@ make_repo() {
 make_repo default 'git@github.com:other/repo.git'
 make_repo personal 'git@github.com:personal/repo.git'
 make_repo client 'https://github.com/client/repo.git'
+
+mkdir -p "$tmp/wsl-subtree"
+git -C "$tmp/wsl-subtree" init -q
+git -C "$tmp/wsl-subtree" config core.autocrlf false
+git -C "$tmp/wsl-subtree" config core.filemode true
+git -C "$tmp/wsl-subtree" config commit.gpgsign false
+git -C "$tmp/wsl-subtree" config user.name 'Windows Git Test'
+git -C "$tmp/wsl-subtree" config user.email windows-git-test@example.invalid
+printf '*.txt text\n' > "$tmp/wsl-subtree/.gitattributes"
+printf 'first line\nsecond line\n' > "$tmp/wsl-subtree/line-endings.txt"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/wsl-subtree/run.sh"
+chmod +x "$tmp/wsl-subtree/run.sh"
+git -C "$tmp/wsl-subtree" add .gitattributes line-endings.txt run.sh
+git -C "$tmp/wsl-subtree" commit -qm 'prepare WSL UNC Git behavior test'
 
 git_with_test_home() {
     HOME="$tmp/alternate Git HOME" GIT_CONFIG_GLOBAL="$test_home/.gitconfig" git "$@"

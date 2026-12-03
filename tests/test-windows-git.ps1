@@ -138,8 +138,122 @@ exit /b 1
         return $output
     }
 
-    $allKeys = @($keyA, $keyB, $keyC, $keyD)
-    $normal = Invoke-RefreshCase -ScriptPath $RefreshScript -ProfileName 'normal profile with spaces' -AgentKeys $allKeys
+    function Invoke-NativeGit {
+        param([string[]]$GitArguments)
+
+        $previousErrorActionPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            $output = & $gitPath @GitArguments 2>&1
+            $exitCode = $LASTEXITCODE
+        }
+        finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
+        return @{ Output = @($output); ExitCode = $exitCode }
+    }
+
+    function Test-WslGitSettings {
+        if (-not $TestDirectory.StartsWith('\\wsl.localhost\', [StringComparison]::OrdinalIgnoreCase)) {
+            Write-Output 'Native WSL Git checks skipped (test directory is not on the //wsl.localhost share).'
+            return
+        }
+
+        $versionOutput = & $gitPath --version
+        $versionMatch = [regex]::Match([string]$versionOutput, '\b(\d+\.\d+\.\d+)')
+        if (-not $versionMatch.Success -or [version]$versionMatch.Groups[1].Value -lt [version]'2.46.0') {
+            throw "Git for Windows 2.46.0 or newer is required for WSL subtree trust; found '$versionOutput'."
+        }
+
+        $nativeTestRoot = Join-Path $env:TEMP ("dotfiles-wsl-git-test-" + [guid]::NewGuid().ToString('N'))
+        $originalGlobalConfig = $env:GIT_CONFIG_GLOBAL
+        $originalNoSystem = $env:GIT_CONFIG_NOSYSTEM
+        $wslRepo = Join-Path $TestDirectory 'wsl-subtree'
+        $wslLineEndingConfig = Join-Path $nativeTestRoot '.config\git\windows-wsl.gitconfig'
+        $wslLineEndingConfigPath = $wslLineEndingConfig.Replace('\', '/')
+        $globalConfig = Join-Path $nativeTestRoot 'gitconfig'
+        $globalConfigWithoutTrust = Join-Path $nativeTestRoot 'gitconfig-without-trust'
+
+        try {
+            New-Item -ItemType Directory -Path (Split-Path -Parent $wslLineEndingConfig) -Force | Out-Null
+            [IO.File]::WriteAllText($wslLineEndingConfig, "[core]`n  eol = lf`n", [Text.UTF8Encoding]::new($false))
+            $includeConfig = @"
+    [includeIf "gitdir/i://wsl.localhost/**"]
+      path = "$wslLineEndingConfigPath"
+"@
+            [IO.File]::WriteAllText($globalConfigWithoutTrust, $includeConfig, [Text.UTF8Encoding]::new($false))
+            $trustedConfig = @"
+    [core]
+      filemode = false
+
+    [safe]
+      directory = //wsl.localhost/*
+
+    $includeConfig
+"@
+            [IO.File]::WriteAllText($globalConfig, $trustedConfig, [Text.UTF8Encoding]::new($false))
+
+            $env:GIT_CONFIG_NOSYSTEM = '1'
+            $env:GIT_CONFIG_GLOBAL = $globalConfigWithoutTrust
+            $untrustedResult = Invoke-NativeGit @('-C', $wslRepo, 'status', '--short')
+            Assert-True ($untrustedResult.ExitCode -ne 0) 'A WSL UNC repository should be rejected without a safe.directory exception.'
+            Assert-True (($untrustedResult.Output -join "`n") -match '(?i)dubious ownership|unsafe repository') 'The untrusted WSL repository should fail specifically on ownership.'
+
+            $env:GIT_CONFIG_GLOBAL = $globalConfig
+            $trustedResult = Invoke-NativeGit @('-C', $wslRepo, 'status', '--short')
+            Assert-Equal '0' ([string]$trustedResult.ExitCode) 'The WSL subtree safe.directory rule should permit a repository under //wsl.localhost.'
+            $eolResult = Invoke-NativeGit @('-C', $wslRepo, 'config', '--get', 'core.eol')
+            Assert-Equal '0' ([string]$eolResult.ExitCode) 'The conditional WSL include should resolve core.eol.'
+            Assert-Equal 'lf' ([string]($eolResult.Output | Select-Object -First 1)) 'The WSL conditional include should select LF line endings.'
+
+            $globalFileModeResult = Invoke-NativeGit @('config', '--global', '--get', 'core.filemode')
+            Assert-Equal '0' ([string]$globalFileModeResult.ExitCode) 'The test global config should set core.filemode=false.'
+            Assert-Equal 'false' ([string]($globalFileModeResult.Output | Select-Object -First 1)) 'The test global config should disable file mode tracking.'
+            $localFileModeResult = Invoke-NativeGit @('-C', $wslRepo, 'config', '--local', '--get', 'core.filemode')
+            Assert-Equal '0' ([string]$localFileModeResult.ExitCode) 'The Linux-created repository should set core.filemode=true.'
+            Assert-Equal 'true' ([string]($localFileModeResult.Output | Select-Object -First 1)) 'The WSL repository should retain Linux file mode tracking.'
+            $effectiveFileModeResult = Invoke-NativeGit @('-C', $wslRepo, 'config', '--get', 'core.filemode')
+            Assert-Equal 'true' ([string]($effectiveFileModeResult.Output | Select-Object -First 1)) 'Repository-local core.filemode=true should override the global false value.'
+            $modeStatusResult = Invoke-NativeGit @('-C', $wslRepo, 'status', '--short', '--', 'run.sh')
+            Assert-Equal '0' ([string]$modeStatusResult.ExitCode) 'Git status should complete for the WSL executable fixture.'
+            Assert-True (($modeStatusResult.Output -join "`n") -match ' M run\.sh') 'Windows Git should report the Linux executable mode as a change.'
+            $modeDiffResult = Invoke-NativeGit @('-C', $wslRepo, 'diff', '--summary', '--', 'run.sh')
+            Assert-True (($modeDiffResult.Output -join "`n") -match 'mode change 100755 => 100644') 'The WSL executable should appear as a mode-only 100755-to-100644 change.'
+            $suppressedModeStatus = Invoke-NativeGit @('-c', 'core.filemode=false', '-C', $wslRepo, 'status', '--short', '--', 'run.sh')
+            Assert-Equal '0' ([string]$suppressedModeStatus.ExitCode) 'A command-scoped core.filemode=false override should complete.'
+            Assert-Equal '' ([string]($suppressedModeStatus.Output -join '').Trim()) 'Command-scoped core.filemode=false should suppress the mode-only change without editing repository config.'
+
+            $nativeRepo = Join-Path $nativeTestRoot 'native-repo'
+            $initResult = Invoke-NativeGit @('init', '--quiet', $nativeRepo)
+            Assert-Equal '0' ([string]$initResult.ExitCode) 'The native Windows negative-control repository should initialize.'
+            $nativeEolResult = Invoke-NativeGit @('-C', $nativeRepo, 'config', '--get', 'core.eol')
+            Assert-True ($nativeEolResult.ExitCode -ne 0) 'The WSL-only core.eol setting must not apply to a native Windows repository.'
+
+            $lineEndingFile = Join-Path $wslRepo 'line-endings.txt'
+            [IO.File]::WriteAllText($lineEndingFile, "dirty`r`n", [Text.UTF8Encoding]::new($false))
+            $checkoutResult = Invoke-NativeGit @('-C', $wslRepo, 'checkout', '--', 'line-endings.txt')
+            Assert-Equal '0' ([string]$checkoutResult.ExitCode) 'Git should restore the tracked WSL text file.'
+            Assert-Equal "first line`nsecond line`n" ([IO.File]::ReadAllText($lineEndingFile)) 'The WSL checkout should contain LF, not CRLF, line endings.'
+            Write-Output "Windows Git $($versionMatch.Groups[1].Value) WSL trust, LF, and executable-mode checks passed."
+        }
+        finally {
+            if ($null -eq $originalGlobalConfig) {
+                Remove-Item Env:GIT_CONFIG_GLOBAL -ErrorAction SilentlyContinue
+            } else {
+                $env:GIT_CONFIG_GLOBAL = $originalGlobalConfig
+            }
+            if ($null -eq $originalNoSystem) {
+                Remove-Item Env:GIT_CONFIG_NOSYSTEM -ErrorAction SilentlyContinue
+            } else {
+                $env:GIT_CONFIG_NOSYSTEM = $originalNoSystem
+            }
+            Remove-Item -LiteralPath $nativeTestRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+        $allKeys = @($keyA, $keyB, $keyC, $keyD)
+        Test-WslGitSettings
+        $normal = Invoke-RefreshCase -ScriptPath $RefreshScript -ProfileName 'normal profile with spaces' -AgentKeys $allKeys
     Assert-Equal '0' ([string]$normal.Warnings.Count) 'A complete agent should refresh without warnings.'
     $identityDir = Join-Path $normal.ProfilePath '.config\git\identities'
     Assert-Equal "Work O'Neil" (Get-GitConfigValue (Join-Path $identityDir 'work') 'user.name') 'Names with apostrophes must survive identity generation.'

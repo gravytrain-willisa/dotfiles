@@ -9,10 +9,12 @@
 !.config/git
 .config/git/*
 !.config/git/windows-refresh.ps1
+!.config/git/windows-wsl.gitconfig
 !0027-windows-git.ps1
 {{- else }}
 0027-windows-git.ps1
 .config/git/windows-refresh.ps1
+.config/git/windows-wsl.gitconfig
 {{- if not (and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower))) }}
 .local/bin/op
 .local/bin/aws-vault
