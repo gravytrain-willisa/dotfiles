@@ -90,8 +90,8 @@ if command -v brew >/dev/null 2>&1; then
   [ -s "$FZF_PREFIX/shell/key-bindings.zsh" ] && \. "$FZF_PREFIX/shell/key-bindings.zsh"
 fi
 
-# SSH_AUTH_SOCK (1Password agent / local ssh-login agent) is set up by env.sh;
-# _ssh_select_agent below keeps it current at every prompt.
+# SSH_AUTH_SOCK uses 1Password by default; _ssh_select_agent keeps it current
+# and honors the explicit local-agent fallback selected by `ssh-login`.
 
 # JRebel agent — WSL only (installed by run_once_0024-install-jrebel-agent.sh.tmpl,
 # refreshed by update-all below). JREBEL_HOME lets IDE plugins/`-javaagent:`
@@ -276,17 +276,11 @@ _aws_cache_usable() {
 
 {{ template "git-signing-key.sh.tmpl" . }}
 
-# ssh-login [--refresh] — loads the SSH key(s) listed in ssh-keys.txt into a
-# local ssh-agent for DOTFILES_CACHE_TTL seconds. Why not just use the
-# 1Password SSH agent: on WSL it's only reachable from Windows binaries
-# (ssh.exe, a new process per connection), so 1Password re-prompts for each
-# one — its "remember approval" setting never applies. This trades that
-# per-use approval for one `op read` per key per TTL window. The key goes straight from op into ssh-add's stdin (never to disk)
-# and ssh-add -t makes the agent drop it by itself on expiry.
-# .chezmoitemplates/ssh-agent-sock.sh.tmpl (shared with the git wrappers)
-# and _ssh_select_agent below prefer this agent while it holds a key, and
-# fall back to the 1Password one (macOS) or Windows' ssh.exe (WSL) when it
-# doesn't.
+# ssh-login [--refresh] — explicitly opts this shell into the temporary local
+# ssh-agent cache for tools that need Linux OpenSSH. Keys listed in ssh-keys.txt
+# are read from 1Password into ssh-add's stdin (never to disk), and ssh-add -t
+# removes them after DOTFILES_CACHE_TTL. Direct 1Password access remains the
+# default; `ssh-logout` returns this shell to it.
 _ssh_local_agent_running() {
   SSH_AUTH_SOCK="$SSH_LOCAL_AGENT_SOCK" ssh-add -l >/dev/null 2>&1
   [ $? -ne 2 ] # 0 = has keys, 1 = reachable but empty, 2 = no agent
@@ -296,20 +290,19 @@ _ssh_select_agent() {
   # Unset when ssh-agent-sock.sh.tmpl doesn't manage the agent (bare-metal
   # Linux) — leave whatever agent the user already has alone.
   [ -n "$DOTFILES_SSH_AGENT_MANAGED" ] || return 0
-  if SSH_AUTH_SOCK="$SSH_LOCAL_AGENT_SOCK" ssh-add -l >/dev/null 2>&1; then
+  if [ "${DOTFILES_SSH_USE_LOCAL_AGENT:-}" = 1 ]; then
     export SSH_AUTH_SOCK="$SSH_LOCAL_AGENT_SOCK"
   elif [ -n "$DOTFILES_1P_SSH_AUTH_SOCK" ]; then
     export SSH_AUTH_SOCK="$DOTFILES_1P_SSH_AUTH_SOCK"
   else
     # WSL: no Linux-reachable 1Password agent (see ssh-agent-sock.sh.tmpl).
-    # Keep Linux ssh pointed at nothing rather than a dead socket; the git
-    # wrappers fall back to Windows' ssh.exe instead.
+    # Keep Linux SSH pointed at no socket; Git wrappers select signed Windows
+    # OpenSSH directly instead.
     unset SSH_AUTH_SOCK
   fi
 }
-# Re-checked before every prompt so an already-open shell picks up an
-# ssh-login done elsewhere, and falls back to 1Password (instead of failing
-# with no keys) once the 4h lifetime lapses.
+# Re-checked before every prompt so an already-open shell reflects an
+# explicit ssh-login/ssh-logout selection.
 autoload -Uz add-zsh-hook
 add-zsh-hook precmd _ssh_select_agent
 
@@ -322,8 +315,9 @@ ssh-login() {
     return 1
   fi
   if [ "$refresh" -eq 0 ] && SSH_AUTH_SOCK="$SSH_LOCAL_AGENT_SOCK" ssh-add -l >/dev/null 2>&1; then
+    export DOTFILES_SSH_USE_LOCAL_AGENT=1
     _ssh_select_agent
-    echo "ssh-login: local agent already holds key(s) (ssh-login --refresh to reload)." >&2
+    echo "ssh-login: local agent already holds key(s); explicitly using the cache (ssh-login --refresh to reload)." >&2
     return 0
   fi
   if ! _ssh_local_agent_running; then
@@ -351,20 +345,28 @@ ssh-login() {
     fi
   done <"$manifest"
   key=""
-{{- if .git.signing_key_ref }}
-  # op is evidently unlocked now — a good moment to fetch the public key git
-  # signs with, if apply-time couldn't (see git-signing-key.sh.tmpl).
-  [ -f "$HOME/.config/git/signing_key.pub" ] || git-signing-key-refresh
+{{- if and (hasKey .git "sign_commits") .git.sign_commits }}
+  # 1Password is evidently available now — refresh public signing keys if
+  # apply-time could not reach the selected agent.
+  [ -f "$HOME/.config/git/allowed_signers" ] || git-signing-key-refresh
 {{- end }}
+  if [ "$loaded" -gt 0 ]; then
+    export DOTFILES_SSH_USE_LOCAL_AGENT=1
+  fi
   _ssh_select_agent
-  echo "Loaded $loaded SSH key(s) into the local agent for $((DOTFILES_CACHE_TTL / 3600))h, $failed failed." >&2
+  if [ "${DOTFILES_SSH_USE_LOCAL_AGENT:-}" = 1 ]; then
+    echo "Loaded $loaded SSH key(s) into the local agent for $((DOTFILES_CACHE_TTL / 3600))h, $failed failed. This shell is using the explicit local-agent fallback." >&2
+  else
+    echo "Loaded no SSH keys into the local agent ($failed failed); direct 1Password access remains selected." >&2
+  fi
   [ "$loaded" -gt 0 ] && [ "$failed" -eq 0 ]
 }
 
-# ssh-logout — drop every key from the local agent; ssh then falls back to
-# the 1Password agent.
+# ssh-logout — drop every key from the local agent and return this shell to
+# direct 1Password access.
 ssh-logout() {
   SSH_AUTH_SOCK="$SSH_LOCAL_AGENT_SOCK" ssh-add -D >/dev/null 2>&1
+  unset DOTFILES_SSH_USE_LOCAL_AGENT
   _ssh_select_agent
   echo "Local SSH agent keys cleared." >&2
 }
@@ -397,12 +399,6 @@ dotfiles-login-reminder() {
 
   if [ -z "$AWS_ACCOUNT_ID" ]; then
     echo "Reminder: run 'aws-login <profile>' to export AWS credentials (also refreshes CodeArtifact/ECR auth) into this shell." >&2
-  fi
-
-  local ssh_manifest="$HOME/.config/dotfiles/ssh-keys.txt"
-  if [ -f "$ssh_manifest" ] && grep -qvE '^[[:space:]]*(#|$)' "$ssh_manifest" \
-    && ! SSH_AUTH_SOCK="$SSH_LOCAL_AGENT_SOCK" ssh-add -l >/dev/null 2>&1; then
-    echo "Reminder: run 'ssh-login' to load your SSH key(s) into the local agent (avoids repeated 1Password prompts)." >&2
   fi
 
   echo "Run 'help' to see all dotfiles-provided commands." >&2
@@ -775,21 +771,14 @@ alias docker-prune-all='docker system prune --volumes -f'
 # AWS
 alias aws-login-gravytrain='aws-login gravytrain'
 
-# login-all [--refresh] — op-login, aws-login gravytrain and ssh-login in one
-# go (each is a no-op that reuses its cache while one is fresh, so on a normal
-# day this prompts for nothing). A function rather than an alias so a failure
-# in one doesn't skip the others and --refresh reaches all three. The three
-# 1Password users are still separate op(.exe)/aws-vault(.exe) processes, so on
-# a cold start 1Password can prompt once per process — op-login already folds
-# every manifest var into one `op inject`, which is as far as it can be
-# batched. git-signing-key-refresh isn't listed: ssh-login runs it when the
-# public key file is missing. Add any new 1Password-backed login here too.
+# login-all [--refresh] — op-login and aws-login gravytrain. SSH uses
+# 1Password directly by default; run ssh-login separately only when a tool
+# requires the temporary Linux-agent cache.
 login-all() {
   local flag="" rc=0
   case "$1" in --refresh|-f) flag="--refresh" ;; esac
   op-login $flag || rc=1
   aws-login $flag gravytrain || rc=1
-  ssh-login $flag || rc=1
   return $rc
 }
 
@@ -875,43 +864,74 @@ git-cleanup-all() { _git_all_projects git gc --aggressive; }
 kgm-connect-to-jump-server() { connect-to-aws-jump-server.sh kgm "$1" "$2"; }
 triton-connect-to-jump-server() { connect-to-aws-jump-server.sh triton "$1" "$2"; }
 
-# Shared rsync-to-dev-server helper for everything below: `ubuntu` (the
-# identity every server in `servers` uses) can't write into another user's
-# home directory, so rsync itself runs as root on the remote end
-# (--rsync-path="sudo rsync") rather than staging into a scratch dir and
-# moving it into place afterwards — a scratch dir wiped clean on every run
-# would give rsync nothing to diff against, re-sending everything every run.
-# Running rsync directly against the real destination lets it skip unchanged
-# files and (--delete) remove files no longer part of the local source;
-# every destination this is used for holds only files this function itself
-# manages, never anything else, so a blanket --delete is safe.
+# Shared rsync-to-dev-server helper for everything below. The remote login is
+# `ubuntu`, but the receiver runs as the destination owner via noninteractive
+# sudo. This keeps rsync from crossing a destination symlink owned by another
+# user as root, while still syncing directly so unchanged files are skipped.
+# `--delete` is limited to destinations these functions manage exclusively.
 #
 # Local source globs are symlinked into one staging dir first (--copy-links
 # makes rsync follow them and transfer real content, directories included)
 # because rsync's --delete only prunes extraneous files when syncing a whole
 # directory, not an explicit list of individual files/globs.
 #
-# --no-perms/--no-owner/--no-group stop rsync (running as root via sudo)
-# from propagating the *local* staging dir's own mode/owner onto the
-# destination — with a plain `-a`, `mktemp -d`'s 0700 staging dir got
-# applied to the destination directory itself (locked to whatever local
-# user's numeric UID happened to map to on the server), breaking the target
-# user's own access to it. The explicit chown/chmod afterwards restores
-# ownership to `$owner` and sane 775/664 dir/file modes.
+# --no-perms/--no-owner/--no-group prevents the local staging dir's metadata
+# from changing the destination. Files arrive owned by `$owner`; the mode
+# normalization afterwards runs as that same user.
 _rsync-to-dev() {
   local host="$1" dest="$2" owner="$3"
   shift 3
+  if [ "$#" -eq 0 ]; then
+    print -u2 -- "_rsync-to-dev: no source files; refusing to run rsync --delete for $dest"
+    return 1
+  fi
+  case "$owner" in
+    ''|*[!a-zA-Z0-9._-]*)
+      print -u2 -- "_rsync-to-dev: invalid destination owner: $owner"
+      return 1
+      ;;
+  esac
+{{- if and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower)) }}
+  # Windows OpenSSH cannot use this Linux control-socket path. Direct
+  # 1Password access uses separate connections; the Linux cache can multiplex.
+  local ssh_opts=()
+  if [ "${DOTFILES_SSH_USE_LOCAL_AGENT:-}" = 1 ]; then
+    ssh_opts=(-o ControlMaster=auto -o ControlPersist=60 -o "ControlPath=/tmp/ssh-copy-to-dev-%C")
+  fi
+{{- else }}
   local ssh_opts=(-o ControlMaster=auto -o ControlPersist=60 -o "ControlPath=/tmp/ssh-copy-to-dev-%C")
-  local stage f
-  stage="$(mktemp -d)"
+{{- end }}
+  local stage f transfer_status=0 cleanup_status=0
+  stage="$(mktemp -d)" || {
+    print -u2 -- "_rsync-to-dev: could not create staging directory"
+    return 1
+  }
   for f in "$@"; do
-    ln -sf "$f" "$stage/$(basename "$f")"
+    if [ ! -e "$f" ]; then
+      print -u2 -- "_rsync-to-dev: source does not exist: $f"
+      rm -rf "$stage"
+      return 1
+    fi
+    if ! ln -sf "$f" "$stage/$(basename "$f")"; then
+      print -u2 -- "_rsync-to-dev: could not stage source: $f"
+      rm -rf "$stage"
+      return 1
+    fi
   done
   rsync -vz --recursive --delete --copy-links --no-perms --no-owner --no-group \
-    --rsync-path="sudo rsync" -e "ssh ${ssh_opts[*]}" "$stage/" "ubuntu@${host}:${dest}/" \
-    && ssh "${ssh_opts[@]}" "ubuntu@${host}" \
-      "sudo chown -R '${owner}:${owner}' '${dest}' && sudo find '${dest}' -type d -exec chmod 775 {} + && sudo find '${dest}' -type f -exec chmod 664 {} +"
-  rm -rf "$stage"
+    --rsync-path="sudo -n -u '${owner}' rsync" -e "ssh ${ssh_opts[*]}" "$stage/" "ubuntu@${host}:${dest}/" \
+    || transfer_status=$?
+  if [ "$transfer_status" -eq 0 ]; then
+    ssh "${ssh_opts[@]}" "ubuntu@${host}" \
+      "cd / && sudo -n -u '${owner}' find '${dest}/.' -type d -exec chmod 775 {} + && sudo -n -u '${owner}' find '${dest}/.' -type f -exec chmod 664 {} +" \
+      || transfer_status=$?
+  fi
+  rm -rf "$stage" || cleanup_status=$?
+  if [ "$cleanup_status" -ne 0 ]; then
+    print -u2 -- "_rsync-to-dev: could not remove staging directory: $stage"
+    [ "$transfer_status" -ne 0 ] || transfer_status="$cleanup_status"
+  fi
+  return "$transfer_status"
 }
 
 # Copy freshly built quote-engine jars to the dev Tomcat lib dir.
@@ -993,15 +1013,17 @@ Help:
   help                              Show this list.
 
 Credential/ secret management:
-  login-all [--refresh]             Run op-login, aws-login gravytrain and ssh-login together (everything that talks to 1Password).
+  login-all [--refresh]             Run op-login and aws-login gravytrain; SSH uses 1Password directly by default.
   aws-login [--refresh] <profile>   Export AWS credentials for <profile> (12h); also refreshes CodeArtifact + ECR auth. Reused from cache across shells (see credential_cache_hours); --refresh re-authorizes.
   aws-login-gravytrain              Alias for `aws-login gravytrain`.
   aws-logout                        Clear the AWS credentials from this shell and the login cache.
   op-login [--refresh]              Export 1Password-backed env vars (op-env-vars.txt) into this shell. Cached across shells (see credential_cache_hours); --refresh re-queries.
-  ssh-login [--refresh]             Load the SSH key(s) in ssh-keys.txt into a local ssh-agent for credential_cache_hours (avoids repeated 1Password prompts).
-  git-signing-key-refresh           Re-fetch the git commit-signing public key from 1Password (git.signing_key_ref) and rebuild allowed_signers.
-  ssh-logout                        Remove the keys from the local ssh-agent (ssh falls back to the 1Password agent).
-  dotfiles-env-status               Read-only, non-interactive: are the op/aws/ssh login caches fresh? Says what to run if not (for agents/scripts).
+  ssh-login [--refresh]             Opt this shell into a temporary local-agent cache for tools that need Linux OpenSSH.
+{{- if and (hasKey .git "sign_commits") .git.sign_commits }}
+  git-signing-key-refresh           Verify configured signing fingerprints against the SSH agent and rebuild allowed_signers.
+{{- end }}
+  ssh-logout                        Remove local-agent keys and return this shell to direct 1Password SSH.
+  dotfiles-env-status               Read-only, non-interactive: report op/aws caches and SSH agent mode.
 
 Updates/maintenance:
   update-all                        Update chezmoi, Homebrew/Linuxbrew, apt (Linux/ WSL only), SDKMAN, Node patch versions, npm globals, the winget-installed Windows CLIs (WSL only), and the JRebel agent (WSL only).
@@ -1027,9 +1049,9 @@ Git maintenance (every repo under ~/projects):
   git-fetch-all                     git fetch --all --tags --force --prune --prune-tags, in every repo.
   git-cleanup-all                   git gc --aggressive, in every repo.
 
-AWS RDS access via jump servers (requires `aws-login <profile>` to be run first):
-  kgm-connect-to-jump-server        SSH tunnel to the KGM AWS jump box <stage> <jump-box-ip>.
-  triton-connect-to-jump-server     SSH tunnel to the Triton AWS jump box <stage> <jump-box-ip>.
+AWS RDS access via jump servers (requires `aws-login <profile>`; WSL-local tunnels also require `ssh-login`):
+  kgm-connect-to-jump-server        SSH tunnel to the KGM AWS jump box <stage> <jump-box-ip>; use DOTFILES_JUMP_USE_WINDOWS_SSH=1 for Windows-side DB clients.
+  triton-connect-to-jump-server     SSH tunnel to the Triton AWS jump box <stage> <jump-box-ip>; use DOTFILES_JUMP_USE_WINDOWS_SSH=1 for Windows-side DB clients.
 
 Quote-engine dev deploys:
   bi-dev-copy-qe-all                Run every bi-dev-copy-qe-* deploy below (catalina, properties, jars, web) in order.
@@ -1042,6 +1064,7 @@ Quote-engine dev deploys:
   qs-dev-copy-qe-jars               rsync QuoteSearcher quote-engine JARS to the dev Tomcat on qs-app-dev.
   qs-dev-copy-qe-properties         rsync QuoteSearcher Tomcat config to the dev Tomcat on qs-app-dev.
   qs-dev-copy-qe-web                rsync QuoteSearcher quote-engine web files to the dev Tomcat on qs-app-dev.
+  Deploy note                       Requires noninteractive sudo as the destination owner; --delete is scoped; failures stop *-all.
 
 Direct server connections (ssh ubuntu@<host>, via the 1Password SSH agent):
 EOF

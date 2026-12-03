@@ -15,9 +15,9 @@
 # "Couldn't get agent socket? / fatal: failed to write commit object" even
 # though fetch/push already work.
 #
-# Same shared agent selection as git-ssh-with-agent: local ssh-agent when it
-# holds a key, otherwise (WSL) Microsoft's signed ssh-keygen.exe, which signs
-# through 1Password's agent pipe natively.
+# Same shared agent selection as git-ssh-with-agent: 1Password by default,
+# or the local ssh-agent only when DOTFILES_SSH_USE_LOCAL_AGENT=1. On WSL,
+# Microsoft's signed ssh-keygen.exe signs through 1Password's Windows agent.
 {{ template "ssh-agent-sock.sh.tmpl" . }}
 
 {{- if and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower)) }}
@@ -29,7 +29,13 @@
 if [ -n "${DOTFILES_WIN_OPENSSH:-}" ]; then
   for arg in "$@"; do
     case "$arg" in
-      /*) arg="$(wslpath -w "$arg")" ;;
+      /*)
+        if ! converted="$(wslpath -w "$arg")"; then
+          echo "git-ssh-sign-with-agent: cannot convert path '$arg' for Windows OpenSSH." >&2
+          exit 1
+        fi
+        arg="$converted"
+        ;;
     esac
     set -- "$@" "$arg"
     shift
@@ -37,6 +43,10 @@ if [ -n "${DOTFILES_WIN_OPENSSH:-}" ]; then
   # The loop above rotated the args once around in order, so "$@" is the
   # translated list again.
   exec "$DOTFILES_WIN_OPENSSH/ssh-keygen.exe" "$@"
+fi
+if [ "${DOTFILES_SSH_USE_LOCAL_AGENT:-}" != 1 ]; then
+  echo "git-ssh-sign-with-agent: Windows OpenSSH is unavailable; refusing to sign through a different key source." >&2
+  exit 1
 fi
 {{- end }}
 exec ssh-keygen "$@"

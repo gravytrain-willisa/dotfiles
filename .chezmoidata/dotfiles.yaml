@@ -5,25 +5,31 @@
 shell: zsh
 
 git:
-  name: Andrew Willis
-  email: andrew@gravytrain.co.uk
-  # 1Password secret reference to the *public key* field of the SSH Key item
-  # used for commit signing (the same item whose `private key` field is
-  # listed in dot_config/dotfiles/ssh-keys.txt). The key itself is fetched
-  # from 1Password at apply time (run_onchange_0025) and by
-  # `git-signing-key-refresh`/`ssh-login` into ~/.config/git/signing_key.pub,
-  # not stored in this repo. Item titles may only contain letters, digits,
-  # spaces and - _ . — anything else (e.g. parentheses) fails with "invalid
-  # secret reference"; use the item's ID instead (README, "1Password
-  # references with special characters"). Leave blank to skip signing entirely;
-  # dot_gitconfig.tmpl only adds [gpg]/[commit] when this is set.
-  signing_key_ref: "op://Private/Andrew Willis - SSH/public key"
+  # GitHub owner entries control transport authentication, commit identity,
+  # and signing together. Repeat a key fingerprint for owners that share an
+  # account; omit signing_key_fingerprint to sign with that owner's transport
+  # key. Owner matching is case-sensitive and must match clone URL spelling.
+  default_ssh_owner: gravytrain-willisa
+  sign_commits: true
+  ssh_accounts:
+    - github_owner: gravytrain-willisa
+      name: Andrew Willis
+      email: andrew@gravytrain.co.uk
+      ssh_key_fingerprint: "SHA256:ssXvhaDNFVqvkghsLX4aGojzh6ESoXYKDAcRmjJiRbg"
+    - github_owner: nemiseph
+      name: Andrew Willis
+      email: nemiseph@hotmail.com
+      ssh_key_fingerprint: "SHA256:ueG9R5xMJX0mSpBwsz05dmpXpxh897mPXUIcKuS0PPo"
+    - github_owner: AW-Commerce
+      name: Andrew Willis
+      email: nemiseph@hotmail.com
+      ssh_key_fingerprint: "SHA256:ueG9R5xMJX0mSpBwsz05dmpXpxh897mPXUIcKuS0PPo"
 
 aws:
   default_region: eu-west-2
 
-# How long `op-login`, `aws-login` and `ssh-login` results are kept and
-# reused across new shells before the next login re-queries 1Password (see
+# How long `op-login` and `aws-login` caches and `ssh-login` keys are kept
+# before the next login re-queries 1Password (see
 # DOTFILES_CACHE_TTL in dot_zshrc.tmpl). Keep <= 12: that's how long the
 # temporary AWS credentials themselves live. Run `chezmoi apply` and open a
 # new shell after changing; for a one-off override, export

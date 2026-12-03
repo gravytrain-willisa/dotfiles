@@ -1,0 +1,7 @@
+#!/bin/bash
+case "$1 $2" in
+  'sts get-caller-identity') exit 0 ;;
+  'rds describe-db-clusters') printf 'dev-kgm-broker-centre-dat-test\tdb.example.test\n' ;;
+  'elasticache describe-cache-clusters') exit 0 ;;
+  *) exit 1 ;;
+esac

@@ -120,14 +120,14 @@ Chezmoi can't do these for you. Item numbers below refer to
 |---|---|
 | `op-login` API keys | Create 1Password items for Anthropic/OpenAI/Snyk (or whatever you add to `op-env-vars.txt`) (item 18, "Env vars from 1Password") |
 | Claude skills' secrets | Put skill API keys (Tempo, Atlassian) in the `AI Skills Access` vault, and the `Claude` service account's token in `GT Digital/Service Account Auth Token - Claude`. `op-login` exports it as `CLAUDE_OP_SERVICE_ACCOUNT_TOKEN` (item 18, "Claude's 1Password service account") |
-| `ssh-login` key | Add the `op://…/private key` reference of your 1Password SSH Key item (the one matching `git.signing_key_ref`) to [`ssh-keys.txt`](dot_config/dotfiles/ssh-keys.txt), then `ssh-login` (item 15, "1Password SSH agent") |
-| Git commit signing | Set `git.signing_key_ref` in `.chezmoidata/dotfiles.yaml` to the `op://…/public key` reference of your SSH Key item; the public key is then fetched automatically (items 23 and 29). Also add it to GitHub as a Signing Key |
+| Optional `ssh-login` fallback key | Add the work key's `op://…/private key` reference to [`ssh-keys.txt`](dot_config/dotfiles/ssh-keys.txt); run `ssh-login` only for tools that need the temporary Linux-agent cache (item 15, "1Password SSH agent") |
+| Per-account Git identity and signing | Set `name`, `email`, and `ssh_key_fingerprint` on each `git.ssh_accounts` entry in `.chezmoidata/dotfiles.yaml`; optionally set `signing_key_fingerprint` for a separate signing key. Add each signing key to GitHub as a Signing Key |
 
 ## Common commands
 
 | Command | Purpose |
 |---|---|
-| `dotfiles-env-status` | Read-only, non-interactive: are the `op`/`aws`/`ssh` login caches fresh, and what to run if not (for agents/scripts) |
+| `dotfiles-env-status` | Read-only, non-interactive: report `op`/`aws` cache freshness and the selected SSH agent mode |
 | `chezmoi diff` | Preview what `chezmoi apply` would change — renders every template, runs no scripts |
 | `chezmoi apply -v` | Apply for real, printing each script's output |
 | `chezmoi update` | `git pull` the source dir *then* `chezmoi apply` — use this, not plain `apply`, to pick up changes made/pushed since the source dir was last cloned |
@@ -138,11 +138,11 @@ Chezmoi can't do these for you. Item numbers below refer to
 | `op-login [--refresh]` | Export 1Password-backed env vars (`op-env-vars.txt`) into this shell; result is cached across shells for `credential_cache_hours`, `--refresh` re-queries |
 | `aws-login [--refresh] <profile>` | Export AWS credentials for `<profile>` (12h); also refreshes CodeArtifact + ECR auth. Cached across shells for `credential_cache_hours`; `--refresh` re-authorizes |
 | `aws-login-gravytrain` | Alias for `aws-login gravytrain` |
-| `login-all [--refresh]` | `op-login` + `aws-login gravytrain` + `ssh-login` in one command (everything that uses 1Password); `--refresh` bypasses all three caches |
+| `login-all [--refresh]` | `op-login` + `aws-login gravytrain`; SSH uses 1Password directly by default |
 | `aws-logout` | Clear AWS credentials from this shell and the login cache |
-| `ssh-login [--refresh]` | Load the key(s) in `ssh-keys.txt` into a local ssh-agent for `credential_cache_hours` — no repeated 1Password prompts |
-| `git-signing-key-refresh` | Re-fetch the git signing public key from 1Password (`git.signing_key_ref`) and rebuild `allowed_signers` |
-| `ssh-logout` | Remove the keys from the local ssh-agent (ssh falls back to the 1Password agent) |
+| `ssh-login [--refresh]` | Opt this shell into a temporary local-agent cache for tools that require Linux OpenSSH; keys expire after `credential_cache_hours` |
+| `git-signing-key-refresh` | When signing is enabled, verify configured signing fingerprints against the selected SSH agent, cache public keys and rebuild `allowed_signers` |
+| `ssh-logout` | Remove local-agent keys and return this shell to direct 1Password SSH |
 | `docker-update-images` | Re-pull the current tag of every locally present Docker image |
 | `docker-prune-all` | `docker system prune --volumes -f` |
 | `git-fetch-all` | `git fetch --all --tags --force --prune --prune-tags` in every repo under `~/projects` |
@@ -153,13 +153,25 @@ Chezmoi can't do these for you. Item numbers below refer to
 | `delete-zone-identifiers` | WSL only: delete every `*:Zone.Identifier` file (left by Windows when copying files in) under the current directory |
 | `cd-projects` | `cd ~/projects` |
 | `cd-chezmoi` | `cd ~/.local/share/chezmoi` (the chezmoi source directory) |
-| `kgm-connect-to-jump-server <stage> <ip>` / `triton-connect-to-jump-server <stage> <ip>` | SSH tunnel to that system's jump box (needs `aws-login` first) |
+| `kgm-connect-to-jump-server <stage> <ip>` / `triton-connect-to-jump-server <stage> <ip>` | SSH tunnel to that system's jump box (needs `aws-login`; WSL-local tunnels also need `ssh-login`; set `DOTFILES_JUMP_USE_WINDOWS_SSH=1` for Windows-side DB clients) |
 | `bi-dev-copy-qe-all` / `qs-dev-copy-qe-all` | Run that system's catalina, properties, jars and web copies below in order, stopping at the first failure |
 | `bi-dev-copy-qe-jars` / `qs-dev-copy-qe-jars` | rsync `target/*.jar` + `target/dependency/*.jar` from `~/projects/(bi\|qs)-quote-engine` to that system's `*-app-dev` Tomcat lib dir |
 | `bi-dev-copy-qe-properties` / `qs-dev-copy-qe-properties` | rsync `~/projects/sysadmin-tools/tomcat/application-configs/(bedfords\|quotesearcher)-dev` to that system's `*-app-dev` `~/gtconf` |
 | `bi-dev-copy-qe-catalina` / `qs-dev-copy-qe-catalina` | rsync `bin/` + `conf/` from `~/projects/sysadmin-tools/tomcat/catalina/(bedfords\|quotesearcher)-dev` to that system's `*-app-dev` `~/tomcat/{bin,conf}` |
 | `bi-dev-copy-qe-web` / `qs-dev-copy-qe-web` | rsync `~/projects/(bi\|qs)-quote-engine/src/main/webapp` to that system's `*-app-dev` `~dev-securequotedirect`/`~dev-quotesearcher` `public_html` |
 | `help` | Show this list from inside the shell, plus your configured direct-server aliases |
+
+All `bi-dev-copy-qe-*` and `qs-dev-copy-qe-*` transfers use the same helper.
+The remote `ubuntu` account runs the rsync receiver and permission updates as
+the destination owner with noninteractive `sudo -n`; the server must permit
+that account to run these commands as the target user without prompting.
+This avoids running rsync as root through user-owned destination symlinks
+(such as `gtconf`), without disabling rsync's symlink protections. Transfers
+use `--delete` only inside the listed managed destinations; empty or missing
+sources are rejected before rsync can delete anything. Existing destination
+files must be writable by the target user, or the transfer fails and the
+server-side ownership/permissions need correcting. A failed transfer or
+permission update is returned to the caller, so `*-all` stops immediately.
 
 **`apply` renders whatever is already checked out in the source dir
 (`~/.local/share/chezmoi`) — it never fetches from GitHub.** If a change was
@@ -175,7 +187,8 @@ than the one you're already editing).
 
 | To change | Edit |
 |---|---|
-| Shell choice, git identity, GitHub username, AWS region, RDS config, server aliases | [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
+| Shell choice, per-owner Git identity/SSH/signing, AWS region, RDS config, server aliases | [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
+| GitHub owners, names, emails, and authentication/signing fingerprints | `git.default_ssh_owner`, `git.sign_commits`, and `git.ssh_accounts` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
 | Brew packages (plain formula, or `user/tap/formula` for a third-party tap; optional `[force-link]` to force-link a keg-only formula on macOS) | [`dot_config/dotfiles/brew-packages.txt`](dot_config/dotfiles/brew-packages.txt) |
 | SDKMAN candidates (Java/Gradle/Maven) | [`dot_config/dotfiles/sdkman-packages.txt`](dot_config/dotfiles/sdkman-packages.txt) |
 | Node versions | [`dot_config/dotfiles/nvm-versions.txt`](dot_config/dotfiles/nvm-versions.txt) |
@@ -186,8 +199,8 @@ than the one you're already editing).
 | Repos to clone into `~/projects` | [`dot_config/dotfiles/git-repos.txt`](dot_config/dotfiles/git-repos.txt) |
 | Beanstalk → GitHub migration pairs | [`dot_config/dotfiles/beanstalk-github-migrations.txt`](dot_config/dotfiles/beanstalk-github-migrations.txt) |
 | 1Password-sourced env vars | [`dot_config/dotfiles/op-env-vars.txt`](dot_config/dotfiles/op-env-vars.txt) |
-| SSH keys for `ssh-login` | [`dot_config/dotfiles/ssh-keys.txt`](dot_config/dotfiles/ssh-keys.txt) |
-| How long `op-login`/`aws-login`/`ssh-login` results are kept | `credential_cache_hours` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml), then `chezmoi apply` and open a new shell (one-off: `export DOTFILES_CACHE_TTL=<seconds>` before the shell starts) |
+| SSH keys for the optional `ssh-login` fallback | [`dot_config/dotfiles/ssh-keys.txt`](dot_config/dotfiles/ssh-keys.txt) |
+| How long `op-login`/`aws-login` results and `ssh-login` keys are kept | `credential_cache_hours` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml), then `chezmoi apply` (one-off: `export DOTFILES_CACHE_TTL=<seconds>` before the shell starts) |
 | Shell aliases/functions (interactive only) | [`dot_zshrc.tmpl`](dot_zshrc.tmpl) — keep `help`'s static list in sync (see [CLAUDE.md](CLAUDE.md)) |
 | `PATH`, tool env vars, anything a script/agent/cron job needs (every shell, interactive or not) | [`dot_config/dotfiles/env.sh.tmpl`](dot_config/dotfiles/env.sh.tmpl) — POSIX sh, silent and fast; never only `dot_zshrc.tmpl` (see [CLAUDE.md](CLAUDE.md)) |
 | Git config | [`dot_gitconfig.tmpl`](dot_gitconfig.tmpl) |
@@ -207,6 +220,98 @@ All manifests under `dot_config/dotfiles/*.txt` share the same convention:
 one entry per line, blank lines and `#`-comments ignored, **additive-only** —
 removing a line stops future installs but never uninstalls anything already
 present.
+
+### SSH and Git accounts
+
+1Password serves SSH keys directly by default on macOS and through signed
+Windows OpenSSH on WSL. Every `git.ssh_accounts` entry maps a GitHub owner to
+its Git author name/email, authentication fingerprint, and optionally a
+separate signing fingerprint. `git.default_ssh_owner` selects the fallback
+profile and must name an entry. Git keeps canonical SSH remotes unchanged but
+rewrites their transport to a `github.com-<owner>` alias; HTTPS is not
+rewritten, but its remote URL still selects the matching identity. Owner
+matching is case-sensitive and must match clone URL spelling; duplicate
+owners are rejected case-insensitively.
+
+For example, add another user or organization by adding one full profile:
+
+```yaml
+  - github_owner: client-owner
+    name: Andrew Willis
+    email: andrew@client.example
+    ssh_key_fingerprint: "SHA256:<verified-authentication-fingerprint>"
+    # Optional; omitted means use ssh_key_fingerprint for signing too.
+    signing_key_fingerprint: "SHA256:<verified-signing-fingerprint>"
+```
+
+Repeat an owner's name, email and fingerprint when several GitHub owners
+belong to the same account. `git.sign_commits: true` signs every commit using
+the signing fingerprint selected by the repository's remote owner; the
+default is that owner's authentication fingerprint. Omit `sign_commits` or
+set it to `false` to disable signing. Add each signing key to
+the corresponding GitHub account as a **Signing Key**. The generated
+`includeIf` rules select identities for canonical `git@github.com:`,
+`ssh://git@github.com/`, and `https://github.com/` remote URLs. Repositories
+with multiple configured-owner remotes activate multiple rules; the later
+matching non-default owner in the YAML list wins. A matching non-default
+owner takes precedence over the default. Repository-local `user.name`,
+`user.email`, or `user.signingkey` settings override the generated profile.
+Without a matching remote, Git uses the `default_ssh_owner` profile.
+
+After applying, `git-signing-key-refresh` reads the agent's public-key list,
+verifies each configured signing fingerprint, and writes only public keys to
+`~/.config/git/signing_keys/` plus `~/.config/git/allowed_signers`. Missing
+or duplicate fingerprints fail verification; there is no fallback to another
+account's key. If the agent was unavailable during apply, unlock 1Password and
+run the refresh command. With `ssh-login`, only the configured work key is
+loaded locally, so personal Git authentication and signing require direct
+1Password mode. Older explicit aliases such as `github.com-personal` are not
+preserved; canonical remotes need no changes.
+
+On WSL, PATH-based `ssh` (including `rsync`) uses Windows SSH. A local test
+confirmed binary `rsync` streams work. The Linux `/usr/bin/scp` and
+`/usr/bin/sftp` call `/usr/bin/ssh` directly and cannot use the Windows agent;
+use `rsync` or run `ssh-login` first. The jump-server command requires
+`ssh-login` to bind its database tunnels on WSL loopback. If the database
+client runs on Windows, set `DOTFILES_JUMP_USE_WINDOWS_SSH=1` for the command;
+those forwards bind on Windows and are not reachable from WSL loopback on
+this setup. Its Windows SSH wrapper reports that limitation once per command,
+even with multiple `-L` forwards.
+
+`ssh-login` is the explicit Linux-agent fallback for tunnels, `scp`/`sftp`,
+Linux SSH configuration, control sockets or unsupported paths; it temporarily
+copies the configured **work** key into the local agent. Local-agent mode
+supports work Git repositories only because its manifest resolves through
+the work 1Password account. `ssh-logout` returns this shell to direct access;
+expiry does not silently switch key sources. Absolute `/usr/bin/ssh` bypasses
+the PATH wrapper. Proxies, TTYs and filesystem paths are not generally
+interchangeable between Windows and WSL. Approvals may recur per application,
+key, session or when locked, despite the four-hour remembered-approval setting.
+
+### Native Windows Git
+
+This repository provisions macOS and WSL, **not** a native Windows checkout.
+For native Windows Git, enable the 1Password SSH agent and select signed
+Windows OpenSSH in Git. Save each 1Password **public** key as an ASCII
+`.pub` file under `%USERPROFILE%\.ssh`; never export private keys. In Windows
+`%USERPROFILE%\.ssh\config`, pin the `github.com` host to the default owner's
+public file and add a `github.com-<owner>` alias for each configured owner,
+with `IdentityFile` pointing to that owner's public file and `IdentitiesOnly
+yes`; set `HostName github.com` on each alias. Remove conflicting legacy
+`IdentityFile` entries for these hosts, including inherited `Host *` entries,
+and keep host-key checking enabled. Configure owner rewrites separately in
+native Git for each configured owner, for example:
+
+```powershell
+git config --global core.sshCommand 'C:/Windows/System32/OpenSSH/ssh.exe'
+git config --global 'url.git@github.com-nemiseph:nemiseph/.insteadOf' 'git@github.com:nemiseph/'
+git config --global 'url.ssh://git@github.com-nemiseph/nemiseph/.insteadOf' 'ssh://git@github.com/nemiseph/'
+```
+
+Native Windows Git/TortoiseGit does not use these WSL/macOS-generated
+`includeIf` identity files. Configure its per-owner author/signing settings
+and public signing keys separately, and use Windows `ssh-keygen.exe`; the WSL
+signing wrapper does not configure native Windows Git.
 
 ## Important behavior
 
@@ -289,7 +394,7 @@ result for `credential_cache_hours` (default 4h) so new shells reuse it with
 no prompt at all — see `docs/setup-sequence.md` items 17-18 ("aws-vault",
 "Env vars from 1Password").
 
-**`invalid secret reference` from `op read`/`ssh-login`/`git-signing-key-refresh`**
+**`invalid secret reference` from `op read` or `ssh-login`**
 — `op://vault/item/field` references only allow letters, digits, spaces and
 `- _ .` in names, and there's no escape syntax: an item titled `Foo (SSH)`
 can't be referenced by name. Either rename the item in 1Password, or use its
@@ -298,17 +403,29 @@ ID in place of the title — find it with:
 op item list --vault Private --categories "SSH Key"   # ID column; op.exe on WSL
 op item get "Foo (SSH)" --vault Private --fields id   # or by exact title
 ```
-then `op://Private/<id>/public key`. Applies to `ssh-keys.txt`,
-`git.signing_key_ref` and `op-env-vars.txt` alike.
+then `op://Private/<id>/public key`. Applies to `ssh-keys.txt` and
+`op-env-vars.txt`; Git signing keys are selected from the SSH agent by
+fingerprint and do not use an `op://` public-key reference.
 
-**1Password prompts on every `ssh`/`git` call (WSL)** — on WSL the 1Password
-agent is only reachable through Windows' `ssh.exe`, a new process for every
-connection, so 1Password's "remember approval" setting never applies. Run
-`ssh-login` once: it loads the key(s) from `ssh-keys.txt` into a local
-ssh-agent for `credential_cache_hours`, which ssh/git then prefer over
-`ssh.exe` (falling back to it automatically when the keys expire).
-Trade-off: the unencrypted key sits in that agent's memory for the window.
-See `docs/setup-sequence.md` item 15.
+**1Password SSH approval prompts (WSL)** — WSL Git uses Windows' signed
+`ssh.exe` to reach 1Password's agent directly. 1Password may remember approval
+for its configured window, but can still ask again for another application,
+key or WSL session, or when locked; it should not need approval for every
+command. `ssh-login` is an optional fallback for tools that require Linux
+OpenSSH: it copies the selected key into the local agent's memory for
+`credential_cache_hours` and explicitly switches this shell to that cache.
+Use `ssh-logout` to clear it and return to direct 1Password access. See
+`docs/setup-sequence.md` item 15.
+
+WSL's PATH-based `ssh` uses Windows OpenSSH, and a tested `rsync` transfer can
+use it too. The Linux `/usr/bin/scp` and `/usr/bin/sftp` call `/usr/bin/ssh`
+directly, so they cannot reach 1Password in the default mode; use `rsync` or
+run `ssh-login` first. The jump-server command keeps database tunnels inside
+WSL by requiring `ssh-login` and using Linux SSH with that local agent. If the
+database client runs on Windows, opt in to Windows-side forwarding with
+`DOTFILES_JUMP_USE_WINDOWS_SSH=1`; those forwards bind on Windows and are not
+reachable through WSL loopback on this setup. The Windows SSH wrapper reports
+that limitation once per command even when multiple `-L` forwards are given.
 
 **PowerShell says "running scripts is disabled on this system"** — the
 profile that adds the starship prompt is blocked by the default execution
@@ -317,9 +434,8 @@ policy; fix once per PowerShell binary:
 Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 ```
 
-**Cloning repos fails with `Permission denied (publickey)`, or the script
-aborts saying "No SSH key available from the agent"** — the 1Password SSH
-agent isn't reachable. Almost always the one manual step that can't be
+**Cloning repos fails with `Permission denied (publickey)` or a missing key** — check that the 1Password SSH
+agent is reachable. The manual step that can't be
 scripted: 1Password desktop → Settings → Developer → **"Use the SSH Agent"**.
 Switch it on, then re-run `chezmoi apply -v` — a script that failed isn't
 recorded as having completed, so chezmoi retries it without needing to clear
@@ -329,6 +445,9 @@ Windows binary — there is no Linux-side socket any more):
 ssh-add.exe -l
 ```
 (Plain `ssh-add -l` only reflects the local `ssh-login` agent.)
+For GitHub, check that the key fingerprint matches
+`.chezmoidata/dotfiles.yaml`; the wrapper rejects a missing, duplicated or
+changed key instead of trying another identity.
 
 **`ssh-add.exe -l` says "error fetching identities", or lists nothing, even
 with "Use the SSH Agent" on (WSL)** — the Windows `ssh-agent` service is
@@ -375,9 +494,8 @@ going through a login shell, so it skips PAM entirely — confirmed by
 reaches that git process. The fix is `core.sshCommand` in
 `dot_gitconfig.tmpl`, pointing at `~/.local/bin/git-ssh-with-agent`
 (`dot_local/bin/executable_git-ssh-with-agent.tmpl`) — a wrapper that picks
-the agent itself (reusing `.chezmoitemplates/ssh-agent-sock.sh.tmpl`): the
-local `ssh-login` agent via `ssh`, or Windows' `ssh.exe` when that holds no
-key, so git always has a working agent regardless of how it was launched. Verify with the same
+the agent itself (reusing `.chezmoitemplates/ssh-agent-sock.sh.tmpl`): Windows'
+`ssh.exe` by default, or the local agent only if explicitly selected. Verify with the same
 direct-`wsl.exe` invocation IntelliJ uses:
 ```bash
 wsl.exe -d <distro> --cd <project-dir> -e git fetch origin --prune
@@ -397,8 +515,8 @@ environment. It hits the exact same `wsl.exe -e` bypasses-PAM gap as the
 transport fix above, just at the signing step instead. Fixed the same way:
 `gpg.ssh.program` in `dot_gitconfig.tmpl` points at
 `~/.local/bin/git-ssh-sign-with-agent`
-(`dot_local/bin/executable_git-ssh-sign-with-agent.tmpl`), which sets
-`SSH_AUTH_SOCK` before `exec ssh-keygen "$@"`. Verify:
+(`dot_local/bin/executable_git-ssh-sign-with-agent.tmpl`), which selects
+1Password and Windows `ssh-keygen.exe` on WSL. Verify:
 ```bash
 wsl.exe -d <distro> --cd <project-dir> -e git commit --allow-empty -m "test"
 git config --get gpg.ssh.program
@@ -483,6 +601,17 @@ has the full rationale for every step, including edge cases and the exact
 error messages you might hit.
 
 ## Development / testing this repo
+
+### SSH routing checks
+
+Run `bash tests/test-git-routing.sh`, `bash tests/test-wsl-ssh.sh`, and
+`bash tests/test-clean-shells.sh` with `chezmoi`, Git, OpenSSH and zsh
+installed. They use throwaway keys and isolated temporary repositories, not
+real remotes. The clean-shell check uses copied startup files to avoid
+changing the real home directory. On WSL, `python3 -B
+tests/test-windows-ssh-interop.py` additionally requires `paramiko` and
+`rsync`; it reports a failure if Windows local forwards are not reachable
+from WSL loopback, while separately checking Windows and Linux forwarding.
 
 ### Testing against a local, not-yet-pushed copy
 
@@ -583,6 +712,9 @@ Utility scripts -> target files
     -> ~/.local/bin/connect-to-aws-jump-server.sh
   dot_local/bin/executable_git-ssh-with-agent.tmpl
     -> ~/.local/bin/git-ssh-with-agent (used via dot_gitconfig.tmpl's core.sshCommand)
+  dot_local/bin/executable_git-ssh-sign-with-agent.tmpl
+    -> ~/.local/bin/git-ssh-sign-with-agent (commit signing)
+  dot_local/bin/executable_ssh.tmpl      -> ~/.local/bin/ssh (WSL only)
   dot_local/bin/executable_link-major-versions -> ~/.local/bin/link-major-versions
 
 Install scripts, in execution order (see docs/setup-sequence.md)
@@ -716,16 +848,8 @@ automatic/instant even with sparse mode on.
   enabled (see `docs/setup-sequence.md` item 6), so `cd`-ing into a directory
   with a `.sdkmanrc` automatically runs `sdk use` for you — no need to run it
   by hand.
-- Per-directory git identity (`~/.gitconfig` `includeIf`) and `~/.ssh/config`
-  per-host identity aliases, both covered in the cross-platform dev setup doc
-  this repo is built from, are deliberately not managed here yet — this
-  environment is currently single-purpose, so there's no separate
-  identity/host to switch between, and doing it properly means deciding on
-  clone-URL/host-alias conventions first rather than guessing at them.
-  `~/.gitconfig` and `~/.ssh/config` themselves are chezmoi-managed (see
-  [`docs/setup-sequence.md`](docs/setup-sequence.md) items 23 ("Git config")
-  and 16 ("`~/.ssh/config`")) — it's specifically the per-context identity
-  switching inside them that's deferred.
+- Git transport routes configured personal owners automatically; commit
+  identity and signing remain global unless overridden per repository.
 
 ## Maintenance notes for agents
 

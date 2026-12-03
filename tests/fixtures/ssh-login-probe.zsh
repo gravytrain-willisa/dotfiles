@@ -1,0 +1,11 @@
+set -e
+source "$TEST_FUNCTIONS"
+unset DOTFILES_SSH_USE_LOCAL_AGENT SSH_AUTH_SOCK
+ssh-login
+[ "$DOTFILES_SSH_USE_LOCAL_AGENT" = 1 ]
+[ "$SSH_AUTH_SOCK" = "$SSH_LOCAL_AGENT_SOCK" ]
+[ -f "$TEST_CACHE_STATE" ]
+ssh-logout
+[ -z "${DOTFILES_SSH_USE_LOCAL_AGENT:-}" ]
+[ -z "${SSH_AUTH_SOCK:-}" ]
+[ ! -f "$TEST_CACHE_STATE" ]

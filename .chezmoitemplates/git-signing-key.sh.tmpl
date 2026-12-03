@@ -1,56 +1,126 @@
-{{/* Reusable snippet: defines `git-signing-key-refresh`, which fetches the
-     public key named by git.signing_key_ref (a 1Password `op://` reference,
-     see .chezmoidata/dotfiles.yaml) into ~/.config/git/signing_key.pub and
-     regenerates ~/.config/git/allowed_signers from it. Included via
-     {{ template "git-signing-key.sh.tmpl" . }} by both
-     run_onchange_0025-fetch-git-signing-key.sh.tmpl (apply time) and
-     dot_zshrc.tmpl (the interactive command, and ssh-login's fallback) —
-     one copy of the fetch logic for both. bash 3.2-safe: runs under macOS's
-     /bin/bash in the script.
+{{/* Reusable snippet defining `git-signing-key-refresh`. It reads public
+     keys from the selected SSH agent, verifies each configured signing
+     fingerprint, and regenerates allowed_signers. Included at apply time
+     and in dot_zshrc.tmpl so the explicit refresh command and ssh-login use
+     the same logic. Only public key material is written to disk. */ -}}
+{{- $signCommits := and (hasKey .git "sign_commits") .git.sign_commits -}}
+{{- if $signCommits }}
+git-signing-key-accounts() {
+  cat <<'DOTFILES_GIT_SIGNING_ACCOUNTS'
+{{- range $account := .git.ssh_accounts }}
+{{- $fingerprint := $account.ssh_key_fingerprint }}
+{{- if hasKey $account "signing_key_fingerprint" }}{{ $fingerprint = $account.signing_key_fingerprint }}{{ end }}
+{{ $account.github_owner }}|{{ $account.email }}|{{ $fingerprint }}
+{{- end }}
+DOTFILES_GIT_SIGNING_ACCOUNTS
+}
 
-     The public key isn't a secret, which is why it can live in plain files
-     instead of being read from 1Password on every render: chezmoi's
-     `onepasswordRead` would prompt on every `chezmoi diff`/`apply`, need
-     `op` on chezmoi's own PATH (WSL only has the op.exe wrapper), and fail
-     the whole .gitconfig render whenever 1Password is locked.
-
-     allowed_signers lists the keys trusted to sign, so git can *verify* SSH
-     signatures locally. Signing works without it — what's missing is trust:
-     with no allowed signers a valid signature comes back as `%G?` = U (good
-     but untrusted) and `git verify-commit` exits non-zero. With the key
-     listed, `%G?` = G and verify-commit passes. GitHub-side verification is
-     separate and unaffected (that comes from the key added to the account
-     as a Signing Key). Careful reading `git log --show-signature` alone: it
-     prints "Good signature" whether or not the key is trusted — only the
-     principal name is dropped; `git verify-commit`/`%G?` are the real
-     signals. The principal is matched by key, not by email, so it doesn't
-     have to equal the commit's author; keeping it equal to git.email just
-     makes the reported identity meaningful. namespaces="git" scopes the key
-     to git signatures — the same SSH key is also usable for `ssh-keygen -Y
-     sign` in other namespaces, and nothing needs vouching for it beyond
-     that. */ -}}
-{{- if .git.signing_key_ref }}
 git-signing-key-refresh() {
-  local dir="$HOME/.config/git" op_bin=op key tmp
-  command -v op.exe >/dev/null 2>&1 && op_bin=op.exe
-  mkdir -p "$HOME/.cache"
-  # CRLF stripped: op.exe is a Windows binary and ends its output with \r\n.
-  key="$("$op_bin"{{ if (index . "1password").op_account_id }} --account "{{ (index . "1password").op_account_id }}"{{ end }} read "{{ .git.signing_key_ref }}" 2>"$HOME/.cache/git-signing-key.err" | tr -d '\r')"
-  case "$key" in
-  ssh-*|ecdsa-*|sk-*) ;;
-  *)
-    echo "git-signing-key-refresh: could not read a public key from {{ .git.signing_key_ref }}" >&2
-    tr -d '\r' <"$HOME/.cache/git-signing-key.err" >&2
-    echo "  (is 1Password unlocked with CLI integration on, and is the reference right? Retry: git-signing-key-refresh)" >&2
+  local dir="$HOME/.config/git" key_dir="$HOME/.config/git/signing_keys"
+  local agent_keys owner email fingerprint key suffix key_file tmp seen='|' failed=0
+  mkdir -p "$key_dir" || return 1
+
+  if [ "${DOTFILES_SSH_USE_LOCAL_AGENT:-}" = 1 ]; then
+    agent_keys="$(SSH_AUTH_SOCK="$HOME/.ssh/local-agent.sock" ssh-add -L 2>/dev/null)" || {
+      echo "git-signing-key-refresh: cannot read keys from the selected local SSH agent." >&2
+      return 1
+    }
+  else
+{{- if and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower)) }}
+    local win_ssh_add="/mnt/c/Windows/System32/OpenSSH/ssh-add.exe"
+    if [ ! -x "$win_ssh_add" ]; then
+      echo "git-signing-key-refresh: Windows OpenSSH ssh-add.exe is unavailable; enable Windows OpenSSH interop or run ssh-login." >&2
+      return 1
+    fi
+    agent_keys="$("$win_ssh_add" -L 2>/dev/null)" || {
+      echo "git-signing-key-refresh: cannot read public keys from the 1Password Windows SSH agent." >&2
+      return 1
+    }
+    agent_keys="$(printf '%s\n' "$agent_keys" | tr -d '\r')"
+{{- else if eq .chezmoi.os "darwin" }}
+    agent_keys="$(SSH_AUTH_SOCK="$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" ssh-add -L 2>/dev/null)" || {
+      echo "git-signing-key-refresh: cannot read public keys from the 1Password macOS SSH agent." >&2
+      return 1
+    }
+{{- else }}
+    agent_keys="$(ssh-add -L 2>/dev/null)" || {
+      echo "git-signing-key-refresh: cannot read public keys from the selected SSH agent." >&2
+      return 1
+    }
+{{- end }}
+  fi
+  if [ -z "$agent_keys" ]; then
+    echo "git-signing-key-refresh: the selected SSH agent has no public keys." >&2
     return 1
-    ;;
-  esac
-  mkdir -p "$dir"
-  # Temp file + mv, so a failed run never leaves a truncated key behind.
-  tmp="$(mktemp "$dir/.signing_key.XXXXXX")" || return 1
-  printf '%s\n' "$key" >"$tmp" && chmod 644 "$tmp" && mv "$tmp" "$dir/signing_key.pub" || { rm -f "$tmp"; return 1; }
+  fi
+
+  git-signing-key-find() {
+    local expected="$1" candidate actual found=0 selected=""
+    while IFS= read -r candidate; do
+      [ -n "$candidate" ] || continue
+      actual="$(printf '%s\n' "$candidate" | ssh-keygen -lf /dev/stdin 2>/dev/null | awk '{print $2}')"
+      if [ "$actual" = "$expected" ]; then
+        found=$((found + 1))
+        selected="$candidate"
+      fi
+    done <<EOF
+$agent_keys
+EOF
+    if [ "$found" -ne 1 ]; then
+      echo "git-signing-key-refresh: expected exactly one agent key with fingerprint $expected; found $found." >&2
+      return 1
+    fi
+    printf '%s\n' "$selected"
+  }
+
+  while IFS='|' read -r owner email fingerprint; do
+    [ -n "$owner" ] || continue
+    case "$seen" in *"|$fingerprint|"*) continue ;; esac
+    seen="${seen}${fingerprint}|"
+    if ! key="$(git-signing-key-find "$fingerprint")"; then
+      echo "git-signing-key-refresh: no signing key for GitHub owner '$owner' (expected $fingerprint)." >&2
+      failed=1
+      continue
+    fi
+    suffix="$(printf '%s' "$fingerprint" | sed 's/^SHA256://; s/+/-/g; s|/|_|g')"
+    key_file="$key_dir/$suffix.pub"
+    tmp="$(mktemp "$key_dir/.${suffix}.XXXXXX")" || { failed=1; continue; }
+    if printf '%s\n' "$key" >"$tmp" && chmod 644 "$tmp" && mv "$tmp" "$key_file"; then
+      :
+    else
+      rm -f "$tmp"
+      failed=1
+    fi
+  done <<EOF
+$(git-signing-key-accounts)
+EOF
+
   tmp="$(mktemp "$dir/.allowed_signers.XXXXXX")" || return 1
-  printf '%s namespaces="git" %s\n' "{{ .git.email }}" "$key" >"$tmp" && chmod 644 "$tmp" && mv "$tmp" "$dir/allowed_signers" || { rm -f "$tmp"; return 1; }
-  echo "git-signing-key-refresh: wrote $dir/signing_key.pub and $dir/allowed_signers" >&2
+  while IFS='|' read -r owner email fingerprint; do
+    [ -n "$owner" ] || continue
+    suffix="$(printf '%s' "$fingerprint" | sed 's/^SHA256://; s/+/-/g; s|/|_|g')"
+    key_file="$key_dir/$suffix.pub"
+    if [ -f "$key_file" ] && [ "$(ssh-keygen -lf "$key_file" 2>/dev/null | awk '{print $2}')" = "$fingerprint" ]; then
+      key="$(<"$key_file")"
+      printf '%s namespaces="git" %s\n' "$email" "$key" >>"$tmp" || { rm -f "$tmp"; return 1; }
+    else
+      echo "git-signing-key-refresh: no verified public signing key for GitHub owner '$owner' (expected $fingerprint)." >&2
+      failed=1
+    fi
+  done <<EOF
+$(git-signing-key-accounts)
+EOF
+  if [ -s "$tmp" ]; then
+    chmod 644 "$tmp" && mv "$tmp" "$dir/allowed_signers" || { rm -f "$tmp"; return 1; }
+  else
+    rm -f "$tmp"
+    echo "git-signing-key-refresh: no verified signing keys are available." >&2
+    return 1
+  fi
+  if [ "$failed" -ne 0 ]; then
+    echo "git-signing-key-refresh: one or more configured signing keys were unavailable; correct the agent selection and retry." >&2
+    return 1
+  fi
+  echo "git-signing-key-refresh: verified signing public keys and rebuilt $dir/allowed_signers." >&2
 }
 {{- end }}

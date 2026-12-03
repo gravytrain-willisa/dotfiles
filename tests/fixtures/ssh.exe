@@ -1,0 +1,6 @@
+#!/bin/bash
+printf '%s\n' "$@" > "$TEST_SSH_ARGS"
+for arg in "$@"; do
+  if [ "$arg" = -G ]; then exit 0; fi
+done
+exec git-upload-pack "$TEST_REMOTE"

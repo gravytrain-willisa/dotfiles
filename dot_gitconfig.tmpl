@@ -1,30 +1,43 @@
 # Managed by chezmoi — edit dot_gitconfig.tmpl in the dotfiles source repo,
 # not ~/.gitconfig directly (chezmoi apply overwrites local edits here).
 #
-# Deliberately minimal for now: no [includeIf] per-context identity
-# switching yet (see README, "Git config") — that needs per-context clone
-# URLs/SSH host aliases decided first, so it's left for a follow-up rather
-# than guessed at here. [user] below is a single global identity in the
-# meantime, from .chezmoidata/dotfiles.yaml.
-[user]
-  name = {{ .git.name }}
-  email = {{ .git.email }}
-{{- if .git.signing_key_ref }}
-  signingkey = {{ .chezmoi.homeDir }}/.config/git/signing_key.pub
-{{- end }}
-{{- if .git.signing_key_ref }}
+{{ template "validate-git-ssh-accounts.tmpl" . }}
+{{- $signCommits := and (hasKey .git "sign_commits") .git.sign_commits -}}
+{{- $defaultOwner := .git.default_ssh_owner }}
+# The generated default profile is the fallback identity for repositories
+# without a configured GitHub-owner URL. Conditional profiles match the
+# canonical URL stored in each remote before Git applies URL rewrites.
+[include]
+  path = ~/.config/git/identities/{{ $defaultOwner }}
+{{- range $account := .git.ssh_accounts }}
+{{- $owner := $account.github_owner }}
+{{- if ne $owner $defaultOwner }}
 
-# Commit signing reuses the same SSH key already sitting in the 1Password
-# agent (SSH_AUTH_SOCK, see dot_zshrc.tmpl) rather than a separate signing
-# key — GitHub lets one key be added twice, once as an "Authentication Key"
-# and once as a "Signing Key" (Settings -> SSH and GPG keys), so this needs
-# no new key generation/rotation of its own. `git.signing_key_ref` in
-# .chezmoidata/dotfiles.yaml is the 1Password reference to the item's
-# *public key* field; ~/.config/git/signing_key.pub (what `signingkey`
-# above points at — git accepts a public-key file and picks the matching
-# private key from the agent) is fetched from it by
-# run_onchange_0025-fetch-git-signing-key.sh.tmpl, see
-# .chezmoitemplates/git-signing-key.sh.tmpl.
+[includeIf "hasconfig:remote.*.url:git@github.com:{{ $owner }}/**"]
+  path = ~/.config/git/identities/{{ $owner }}
+[includeIf "hasconfig:remote.*.url:ssh://git@github.com/{{ $owner }}/**"]
+  path = ~/.config/git/identities/{{ $owner }}
+[includeIf "hasconfig:remote.*.url:https://github.com/{{ $owner }}/**"]
+  path = ~/.config/git/identities/{{ $owner }}
+[includeIf "hasconfig:remote.*.url:git@github.com-{{ $owner }}:{{ $owner }}/**"]
+  path = ~/.config/git/identities/{{ $owner }}
+[includeIf "hasconfig:remote.*.url:ssh://git@github.com-{{ $owner }}/{{ $owner }}/**"]
+  path = ~/.config/git/identities/{{ $owner }}
+{{- end }}
+{{- end }}
+{{- range $account := .git.ssh_accounts }}
+{{- $owner := $account.github_owner }}
+
+[url "git@github.com-{{ $owner }}:{{ $owner }}/"]
+  insteadOf = git@github.com:{{ $owner }}/
+[url "ssh://git@github.com-{{ $owner }}/{{ $owner }}/"]
+  insteadOf = ssh://git@github.com/{{ $owner }}/
+{{- end }}
+{{- if $signCommits }}
+
+# Each generated owner profile selects its own public signing key. The
+# refresh helper writes public keys from the selected SSH agent into
+# ~/.config/git/signing_keys and rebuilds allowed_signers for every identity.
 [gpg]
   format = ssh
 [gpg "ssh"]
@@ -32,8 +45,8 @@
   # without this, but every signature then comes back untrusted (`%G?` =
   # U, `git verify-commit` exits non-zero) and `git log --show-signature`
   # errors that this setting needs configuring — which reads like signing
-  # is broken when it isn't. Generated from the same .chezmoidata values
-  # as [user] above, see dot_config/git/allowed_signers.tmpl.
+  # is broken when it isn't. Generated from every account by
+  # run_onchange_0025-fetch-git-signing-key.sh.tmpl.
   allowedSignersFile = ~/.config/git/allowed_signers
   # gpg.ssh.program is what git actually invokes to sign (`ssh-keygen -Y
   # sign`) — a separate code path from core.sshCommand/transport below, and
@@ -58,16 +71,20 @@
   # enforcement backstop; this just stops git from doing its own
   # additional, redundant conversion on top of that.
   autocrlf = false
-  # Routes every ssh git does through a wrapper that picks the agent
-  # itself (local ssh-login agent, or Windows' ssh.exe on WSL) rather than
-  # trusting SSH_AUTH_SOCK to already be in the environment — an
-  # IDE's own git integration on WSL (IntelliJ, VS Code) launches git via
-  # `wsl.exe -e`, which skips login shells/PAM entirely, so neither
-  # dot_zshrc.tmpl's export nor /etc/environment ever reaches
+  # Routes every ssh git does through a wrapper that selects the agent
+  # itself (1Password by default; local ssh-login cache only when explicitly
+  # selected) rather than trusting SSH_AUTH_SOCK to already be in the
+  # environment — an IDE's own git integration on WSL (IntelliJ, VS Code)
+  # launches git via `wsl.exe -e`, which skips login shells/PAM entirely, so
+  # neither dot_zshrc.tmpl's export nor /etc/environment ever reaches
   # it — that combination previously produced "Permission denied
   # (publickey)" from the IDE while a terminal in the same WSL instance
   # worked fine. See dot_local/bin/executable_git-ssh-with-agent.tmpl.
   sshCommand = {{ .chezmoi.homeDir }}/.local/bin/git-ssh-with-agent
+[ssh]
+  # Git may probe custom SSH commands with -G and uses this variant to preserve
+  # OpenSSH's -p/port handling when the command is our wrapper.
+  variant = ssh
 [push]
   # Push a newly-created local branch without first typing --set-upstream —
   # git otherwise refuses with "no upstream branch" on every brand-new
