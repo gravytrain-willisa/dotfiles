@@ -1,8 +1,8 @@
 # dotfiles
 
 Personal [chezmoi](https://www.chezmoi.io/)-managed dotfiles for provisioning
-a consistent development environment on macOS and WSL2 Ubuntu. GitHub
-account: `gravytrain-willisa`.
+a consistent development environment on macOS and WSL2 Ubuntu, with a
+Git-only native Windows mode. GitHub account: `gravytrain-willisa`.
 
 It provisions:
 - zsh + oh-my-zsh + starship
@@ -24,6 +24,7 @@ day-to-day path: install, customize, common commands, and troubleshooting.
 
 - [Prerequisites](#prerequisites)
 - [Quick start](#quick-start)
+- [Native Windows Git](#native-windows-git)
 - [Manual setup checklist](#manual-setup-checklist)
 - [Common commands](#common-commands)
 - [How to customize](#how-to-customize)
@@ -37,12 +38,13 @@ day-to-day path: install, customize, common commands, and troubleshooting.
 
 ## Prerequisites
 
-- macOS or WSL2 Ubuntu.
+- macOS or WSL2 Ubuntu for the full setup; native Windows supports the
+  Git-only mode described below.
 - GitHub access to this **private** repository — the Quick start command
   below will fail on the initial `git clone` without it.
-- `curl` and `git` available on the machine already. They are usually
-  present on macOS and many Ubuntu/WSL images; install them first if the
-  bootstrap command fails before chezmoi starts.
+- `curl` and `git` available for the macOS/WSL quick start; native Windows
+  requires Git for Windows and chezmoi to be installed before its Git-only
+  bootstrap.
 - Optional but expected: Docker Desktop and the 1Password desktop app (see
   the manual checklist below for what each unlocks).
 
@@ -53,6 +55,8 @@ On a new macOS or WSL2 Ubuntu machine:
 ```bash
 sh -c "$(curl -fsLS get.chezmoi.io)" -- -b "$HOME/.local/bin" init --apply gravytrain-willisa/dotfiles && exec zsh
 ```
+
+For Git-only setup on native Windows, follow [Native Windows Git](#native-windows-git).
 
 That single command runs every automatable setup step — it pulls the repo
 and runs the chezmoi scripts in order, including getting itself and `zsh`
@@ -141,7 +145,7 @@ Chezmoi can't do these for you. Item numbers below refer to
 | `login-all [--refresh]` | `op-login` + `aws-login gravytrain`; SSH uses 1Password directly by default |
 | `aws-logout` | Clear AWS credentials from this shell and the login cache |
 | `ssh-login [--refresh]` | Opt this shell into a temporary local-agent cache for tools that require Linux OpenSSH; keys expire after `credential_cache_hours` |
-| `git-signing-key-refresh` | When signing is enabled, verify configured signing fingerprints against the selected SSH agent, cache public keys and rebuild `allowed_signers` |
+| `git-signing-key-refresh` | On macOS/WSL, verify configured signing fingerprints against the selected SSH agent, cache public keys and rebuild `allowed_signers` |
 | `ssh-logout` | Remove local-agent keys and return this shell to direct 1Password SSH |
 | `docker-update-images` | Re-pull the current tag of every locally present Docker image |
 | `docker-prune-all` | `docker system prune --volumes -f` |
@@ -224,9 +228,10 @@ present.
 ### SSH and Git accounts
 
 1Password serves SSH keys directly by default on macOS and through signed
-Windows OpenSSH on WSL. Every `git.ssh_accounts` entry maps a GitHub owner to
-its Git author name/email, authentication fingerprint, and optionally a
-separate signing fingerprint. `git.default_ssh_owner` selects the fallback
+Windows OpenSSH on both WSL and native Windows. Every `git.ssh_accounts`
+entry maps a GitHub owner to its Git author name/email, authentication
+fingerprint, and optionally a separate signing fingerprint.
+`git.default_ssh_owner` selects the fallback
 profile and must name an entry. Git keeps canonical SSH remotes unchanged but
 rewrites their transport to a `github.com-<owner>` alias; HTTPS is not
 rewritten, but its remote URL still selects the matching identity. Owner
@@ -258,7 +263,7 @@ owner takes precedence over the default. Repository-local `user.name`,
 `user.email`, or `user.signingkey` settings override the generated profile.
 Without a matching remote, Git uses the `default_ssh_owner` profile.
 
-After applying, `git-signing-key-refresh` reads the agent's public-key list,
+On macOS and WSL, `git-signing-key-refresh` reads the agent's public-key list,
 verifies each configured signing fingerprint, and writes only public keys to
 `~/.config/git/signing_keys/` plus `~/.config/git/allowed_signers`. Missing
 or duplicate fingerprints fail verification; there is no fallback to another
@@ -290,28 +295,222 @@ key, session or when locked, despite the four-hour remembered-approval setting.
 
 ### Native Windows Git
 
-This repository provisions macOS and WSL, **not** a native Windows checkout.
-For native Windows Git, enable the 1Password SSH agent and select signed
-Windows OpenSSH in Git. Save each 1Password **public** key as an ASCII
-`.pub` file under `%USERPROFILE%\.ssh`; never export private keys. In Windows
-`%USERPROFILE%\.ssh\config`, pin the `github.com` host to the default owner's
-public file and add a `github.com-<owner>` alias for each configured owner,
-with `IdentityFile` pointing to that owner's public file and `IdentitiesOnly
-yes`; set `HostName github.com` on each alias. Remove conflicting legacy
-`IdentityFile` entries for these hosts, including inherited `Host *` entries,
-and keep host-key checking enabled. Configure owner rewrites separately in
-native Git for each configured owner, for example:
+This repo has a **Git-only native Windows mode**; it does not provision other
+Windows dotfiles or run the Unix package setup. One Git global config serves
+PowerShell and CMD (and Git clients such as TortoiseGit), independently of WSL
+Git. The steps below install and test it from Windows PowerShell. For testing
+uncommitted source changes in WSL, use the separate
+[`Windows Git testing guide`](docs/windows-git-testing.md).
+
+#### 1. Install prerequisites
+
+In **Windows PowerShell**, install any missing tools:
 
 ```powershell
-git config --global core.sshCommand 'C:/Windows/System32/OpenSSH/ssh.exe'
-git config --global 'url.git@github.com-nemiseph:nemiseph/.insteadOf' 'git@github.com:nemiseph/'
-git config --global 'url.ssh://git@github.com-nemiseph/nemiseph/.insteadOf' 'ssh://git@github.com/nemiseph/'
+winget install --id Git.Git --exact
+winget install --id twpayne.chezmoi --exact
 ```
 
-Native Windows Git/TortoiseGit does not use these WSL/macOS-generated
-`includeIf` identity files. Configure its per-owner author/signing settings
-and public signing keys separately, and use Windows `ssh-keygen.exe`; the WSL
-signing wrapper does not configure native Windows Git.
+Open a new PowerShell window. Git must be 2.34 or newer, and Windows OpenSSH
+must be 8.2 or newer with `ssh-keygen -Y` support for SSH signing. Set
+`$chezmoi` to the installed executable so the commands below also work when
+WinGet did not add it to `PATH`:
+
+```powershell
+git --version
+$ssh = Join-Path $env:WINDIR 'System32\OpenSSH\ssh.exe'
+& $ssh -V
+$chezmoiCommand = Get-Command chezmoi -ErrorAction SilentlyContinue
+if ($chezmoiCommand) {
+    $chezmoi = $chezmoiCommand.Source
+} else {
+    $chezmoi = Get-ChildItem -LiteralPath "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Directory |
+        Where-Object Name -Like 'twpayne.chezmoi_*' |
+        ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Filter chezmoi.exe } |
+        Select-Object -First 1 -ExpandProperty FullName
+    if (-not $chezmoi) { throw 'Could not find chezmoi.exe under the WinGet packages directory.' }
+}
+& $chezmoi --version
+```
+
+Install and unlock 1Password, enable **Settings → Developer → Use the SSH
+Agent**, and register the configured public keys with GitHub for authentication
+and signing. Check `Get-ExecutionPolicy -List`; if it blocks local scripts and
+your organization permits the change, use
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. Organization policy may
+override this setting; do not weaken a policy you are not authorized to change.
+
+#### 2. Authenticate and initialize chezmoi
+
+The private dotfiles repository must be accessible before chezmoi can clone
+it. Before initializing, check the source path chezmoi will use. If it already
+exists, stop and inspect it rather than initializing over an existing source:
+
+```powershell
+$sourceDir = (& $chezmoi source-path).Trim()
+if ($LASTEXITCODE -ne 0) { throw "Could not determine chezmoi source path: $LASTEXITCODE" }
+"Source: $sourceDir"
+if (Test-Path -LiteralPath $sourceDir) {
+    throw 'The chezmoi source already exists. Inspect it and do not initialize over it.'
+}
+```
+
+Select Windows OpenSSH for this bootstrap. Git honors `GIT_SSH_COMMAND` ahead
+of `core.sshCommand` and `GIT_SSH`, so this works even if a global SSH command
+is already configured. The `ssh -T` greeting should identify the configured
+default owner (`git.default_ssh_owner` in `.chezmoidata/dotfiles.yaml`); GitHub
+normally returns status 1 for a successful greeting because it does not
+provide a shell:
+
+```powershell
+& $ssh -T git@github.com
+```
+
+Expect `Hi gravytrain-willisa!` for the current default owner. If the greeting
+names a different account or authentication fails, do not initialize yet:
+adjust the 1Password SSH agent configuration so it exposes the key whose
+fingerprint is configured for the default owner, then repeat the check. Do
+not copy private keys to disk.
+
+After confirming the account, initialize over SSH without applying yet. The
+`GIT_SSH_COMMAND` override ensures Git uses Windows OpenSSH even if
+`core.sshCommand` is already set. The `finally` block restores any
+pre-existing environment value:
+
+```powershell
+$previousGitSshCommand = $env:GIT_SSH_COMMAND
+$env:GIT_SSH_COMMAND = '"' + $ssh.Replace('\', '/') + '"'
+try {
+    & $chezmoi init --source $sourceDir --ssh gravytrain-willisa/dotfiles
+    if ($LASTEXITCODE -ne 0) { throw "chezmoi init failed: $LASTEXITCODE" }
+} finally {
+    if ($null -eq $previousGitSshCommand) {
+        Remove-Item Env:GIT_SSH_COMMAND -ErrorAction SilentlyContinue
+    } else {
+        $env:GIT_SSH_COMMAND = $previousGitSshCommand
+    }
+}
+```
+
+#### 3. Back up and preview
+
+Applying replaces the global `.gitconfig`; the hook can also overwrite
+generated files under `.config\git`, which are not all shown in `chezmoi diff`.
+First determine chezmoi's destination home and back up both locations:
+
+```powershell
+$homeDir = (& $chezmoi execute-template '{{ .chezmoi.homeDir }}').Trim()
+if ($LASTEXITCODE -ne 0) { throw "Could not determine chezmoi home: $LASTEXITCODE" }
+$backup = Join-Path $env:USERPROFILE ("dotfiles-git-backup-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+New-Item -ItemType Directory -Path $backup | Out-Null
+if (Test-Path -LiteralPath (Join-Path $homeDir '.gitconfig')) {
+    Copy-Item -LiteralPath (Join-Path $homeDir '.gitconfig') -Destination $backup
+}
+if (Test-Path -LiteralPath (Join-Path $homeDir '.config\git')) {
+    Copy-Item -LiteralPath (Join-Path $homeDir '.config\git') -Destination (Join-Path $backup 'git') -Recurse
+}
+"Home: $homeDir"
+"Backup: $backup"
+```
+
+Check where Git reads its global configuration, especially if `HOME` or
+`GIT_CONFIG_GLOBAL` is set. Git must use the `.gitconfig` under `$homeDir` for
+this setup to take effect; resolve any path mismatch before applying:
+
+```powershell
+"HOME=$env:HOME"
+"GIT_CONFIG_GLOBAL=$env:GIT_CONFIG_GLOBAL"
+git config --global --show-origin --list
+"Expected config: $(Join-Path $homeDir '.gitconfig')"
+```
+
+Review the managed targets and rendered diff:
+
+```powershell
+& $chezmoi managed --include=files
+& $chezmoi managed --include=scripts
+& $chezmoi diff
+```
+
+Expect `.gitconfig`, `.config/git/windows-refresh.ps1`, and the
+`0027-windows-git.ps1` hook, with no Unix provisioning. The diff does not show
+all files generated by the hook. Do not apply unless the targets and changes
+are expected.
+
+#### 4. Apply and refresh
+
+After reviewing the preview, apply and run the refresh helper explicitly:
+
+```powershell
+& $chezmoi apply --verbose
+if ($LASTEXITCODE -ne 0) { throw "chezmoi apply failed: $LASTEXITCODE" }
+& (Join-Path $homeDir '.config\git\windows-refresh.ps1')
+if (-not $?) { throw 'The Windows Git refresh failed.' }
+```
+
+Approve 1Password prompts. Apply may warn and continue if the agent is
+unavailable, so check the manual refresh result. If it reports missing or
+duplicate fingerprints, unlock 1Password, expose the matching keys, and rerun
+the refresh. Check the Windows agent with
+`& (Join-Path $env:WINDIR 'System32\OpenSSH\ssh-add.exe') -L`; if unavailable,
+check 1Password's SSH agent setting and whether the Windows `ssh-agent` service
+is occupying its agent pipe. The refresh never substitutes another owner's
+key. Authentication and signing can use separate fingerprints.
+
+#### 5. Verify Git, authentication, and signing
+
+Compare the fingerprints shown by `ssh-add -L` with the account data in
+`.chezmoidata/dotfiles.yaml`. Then test access to a repository your GitHub
+account can read:
+
+```powershell
+git ls-remote git@github.com:gravytrain-willisa/dotfiles.git
+```
+
+Create a disposable repository to confirm conditional identity selection and
+make a real signed commit. Replace the owner variable with a non-default
+`github_owner` entry from `.chezmoidata/dotfiles.yaml`; nothing is pushed, and
+the placeholder remote only selects that owner's identity and is not contacted:
+
+```powershell
+$owner = 'REPLACE_WITH_NON_DEFAULT_OWNER_FROM_YAML'
+$testRepo = Join-Path $env:TEMP ("dotfiles-git-test-" + [guid]::NewGuid().ToString('N'))
+git init $testRepo
+git -C $testRepo remote add origin "git@github.com:$owner/test.git"
+git -C $testRepo config --show-origin --get user.email
+git -C $testRepo commit --allow-empty -m 'Windows signing test'
+git -C $testRepo verify-commit HEAD
+```
+
+The selected email should match that owner's `email` in the YAML, and
+`verify-commit` should succeed. To test another owner, use that owner's real
+SSH remote. In a separate **CMD** window, check the default identity outside a
+repository:
+
+```cmd
+cd /d %USERPROFILE%
+git config --show-origin --get user.email
+```
+
+The default email should match the `email` for `git.default_ssh_owner` in the
+YAML. Repository-local Git settings can override these identities. Register
+each public key with the matching GitHub account for authentication and, when
+signing, as a signing key. Set `git.sign_commits` to `false` to disable signing.
+
+#### Recovery
+
+Keep `$backup` until satisfied. To undo, save any changes made since the
+backup, then restore its `.gitconfig` and `git` directory to their original
+locations under `$homeDir`. If either did not exist before, inspect and remove
+only the files created by this test. Do not restore over later work without
+saving it first. The source clone created by `init` is separate from those
+destination files; inspect its location with `& $chezmoi source-path`. Keep it
+if you intend to continue using chezmoi. Only remove it for a full rollback if
+it did not exist before this setup and you have saved any changes made in the
+clone. Network tests may add GitHub host keys to `.ssh\known_hosts`. For
+generated files and refresh behavior, see
+[`docs/setup-sequence.md`](docs/setup-sequence.md), item 29. Do not run
+`chezmoi apply` again unless you intend to reapply this configuration.
 
 ## Important behavior
 
@@ -330,8 +529,9 @@ signing wrapper does not configure native Windows Git.
   [`docs/setup-sequence.md`](docs/setup-sequence.md) item 19, "AWS default
   region", for `~/.aws/config` specifically, including how to fold existing
   content back in first).
-- The Windows PowerShell profile is append-only, not chezmoi-owned — only one
-  line gets injected; the rest of your profile is left untouched.
+- The Windows PowerShell profile setup from WSL is append-only, not
+  chezmoi-owned — only one line gets injected; the rest of your profile is
+  left untouched. Native Windows Git-only mode does not edit the profile.
 - WSL-exported shell env vars do **not** reach Windows-native binaries
   (`aws-vault.exe`, `aws.exe`, `sam.exe`, `op.exe`) — those need a persistent Windows
   user env var instead (see the manual checklist above).
@@ -604,10 +804,12 @@ error messages you might hit.
 
 ### SSH routing checks
 
-Run `bash tests/test-git-routing.sh`, `bash tests/test-wsl-ssh.sh`, and
-`bash tests/test-clean-shells.sh` with `chezmoi`, Git, OpenSSH and zsh
+Run `bash tests/test-git-routing.sh`, `bash tests/test-wsl-ssh.sh`,
+`bash tests/test-clean-shells.sh`, and `bash tests/test-windows-git.sh` with
+`chezmoi`, Git, OpenSSH and zsh
 installed. They use throwaway keys and isolated temporary repositories, not
-real remotes. The clean-shell check uses copied startup files to avoid
+real remotes; the Windows Git test also exercises native PowerShell when it is
+available. The clean-shell check uses copied startup files to avoid
 changing the real home directory. On WSL, `python3 -B
 tests/test-windows-ssh-interop.py` additionally requires `paramiko` and
 `rsync`; it reports a failure if Windows local forwards are not reachable
@@ -675,6 +877,10 @@ source dir directly instead.
 ## Repo layout
 
 ```
+Documentation
+  docs/setup-sequence.md                 ordered setup rationale and details
+  docs/windows-git-testing.md             native Windows Git setup and test guide
+
 Shared config / data
   .chezmoidata/dotfiles.yaml              shared data/config (see "How to customize")
   .chezmoitemplates/brew-shellenv.sh.tmpl shared brew-PATH snippet
@@ -704,6 +910,7 @@ Shell/profile templates -> target files
   dot_zprofile                          -> ~/.zprofile (macOS only; re-applies env.sh after path_helper)
   dot_local/bin/executable_op, _aws-vault, _dotfiles-env-status.tmpl -> ~/.local/bin/ (op/aws-vault wrap the Windows .exe, WSL only)
   dot_gitconfig.tmpl                    -> ~/.gitconfig
+  dot_config/git/windows-refresh.ps1.tmpl -> ~/.config/git/windows-refresh.ps1 (Windows Git-only mode)
   dot_aws/config.tmpl                   -> ~/.aws/config
   private_dot_ssh/config.tmpl           -> ~/.ssh/config (dir mode 0700)
 
@@ -744,6 +951,7 @@ Install scripts, in execution order (see docs/setup-sequence.md)
   run_once_0024-install-jrebel-agent.sh.tmpl            (WSL only)
   run_onchange_0025-fetch-git-signing-key.sh.tmpl       (needs 1Password CLI; warns, doesn't fail, if unavailable)
   run_after_0026-link-major-versions.sh.tmpl            (every apply: node/python/java major-version symlinks)
+  run_after_0027-windows-git.ps1.tmpl                   (Windows only: refresh native Git identities and public keys)
 ```
 
 ## WSL2 disk space management (Windows side, manual)
@@ -835,8 +1043,8 @@ automatic/instant even with sparse mode on.
 
 ## Notes
 
-- This repo assumes real development happens inside WSL2 (Ubuntu) on
-  Windows, not native Windows — see the cross-platform dev setup reference
+- The full dev environment is intended for WSL2 (Ubuntu) on Windows or macOS;
+  native Windows support is Git-only — see the cross-platform dev setup reference
   doc this was built from for the full rationale. That includes not living
   under `/mnt/c/...` long-term (slow `node_modules` installs, sluggish `git
   status`, Docker bind-mount weirdness) — the symlink trick above is a

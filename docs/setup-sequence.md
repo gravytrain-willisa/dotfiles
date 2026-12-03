@@ -1575,7 +1575,41 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     back to another owner's key. `git.sign_commits: false` or omitting
     `sign_commits` disables signing.
 
-29. **Non-interactive shells (`~/.zshenv`, `env.sh`, `~/.bash_env`)** —
+    **Native Windows Git-only mode** uses the same account data but is
+    intentionally separate from WSL's Linux Git config. On Windows,
+    [`.chezmoiignore`](../.chezmoiignore) excludes Unix provisioning and
+    unrelated dotfiles; only `~/.gitconfig`,
+    [`dot_config/git/windows-refresh.ps1.tmpl`](../dot_config/git/windows-refresh.ps1.tmpl),
+    and [`run_after_0027-windows-git.ps1.tmpl`](../run_after_0027-windows-git.ps1.tmpl)
+    are applied. The refresh script regenerates author profiles and an
+    isolated `~/.config/git/windows_ssh_config` on every apply, then reads
+    public keys from Windows OpenSSH's agent, fingerprints them with
+    `ssh-keygen.exe`, and writes only exact matches under `ssh_keys/` and
+    `signing_keys/`. Identity include paths, signing-key paths, the isolated
+    SSH config, and refresh files all use chezmoi's home directory rather than
+    relying on Git's `HOME` or `%USERPROFILE%`. The refresh script never edits
+    the existing `.ssh\config` under chezmoi's home or writes private keys.
+    `dot_gitconfig.tmpl` selects Windows OpenSSH for transport
+    and signing; the same native Git config serves PowerShell, CMD, and Git
+    clients using the global Git config. For non-GitHub hosts, the isolated
+    SSH config includes the `.ssh\config` under chezmoi's home; GitHub entries
+    from that file are excluded so the configured identities remain pinned.
+
+    If the agent is unavailable, profile and routing generation still
+    completes and apply reports a warning; the next apply retries. Run
+    `$homeDir = (chezmoi execute-template '{{ .chezmoi.homeDir }}').Trim()`
+    and then `& (Join-Path $homeDir '.config\git\windows-refresh.ps1')` in
+    PowerShell after unlocking 1Password. Manual refresh returns failure if a
+    configured fingerprint is missing or duplicated, and does not substitute a different
+    owner's key. Before the first `chezmoi init`, authenticate Git to this
+    private repository independently (for example, point `GIT_SSH` at
+    Windows OpenSSH and verify `ssh -T git@github.com`) because the managed
+    config does not exist until after the clone.
+    For a complete native Windows installation and test walkthrough, see
+    [`README.md`](../README.md#native-windows-git) and
+    [`docs/windows-git-testing.md`](windows-git-testing.md).
+
+30. **Non-interactive shells (`~/.zshenv`, `env.sh`, `~/.bash_env`)** —
     `~/.zshrc` is read only by interactive zsh, so an agent, `zsh script`,
     `bash -c`, a cron job or an IDE task would never see anything defined
     there — not `PATH` entries for brew/SDKMAN/pyenv/nvm, not `AWS_REGION`,
@@ -1601,7 +1635,7 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     "Everything must work in interactive AND non-interactive shells" in
     [CLAUDE.md](../CLAUDE.md).
 
-30. **Major-version symlinks (Node/Python/Java)** —
+31. **Major-version symlinks (Node/Python/Java)** —
     [`run_after_0026-link-major-versions.sh.tmpl`](../run_after_0026-link-major-versions.sh.tmpl)
     runs `~/.local/bin/link-major-versions`
     ([`dot_local/bin/executable_link-major-versions`](../dot_local/bin/executable_link-major-versions))

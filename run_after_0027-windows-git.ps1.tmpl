@@ -1,0 +1,3 @@
+$homePath = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{{ .chezmoi.homeDir | b64enc }}'))
+$refreshScript = Join-Path $homePath '.config\git\windows-refresh.ps1'
+& $refreshScript -DuringApply
