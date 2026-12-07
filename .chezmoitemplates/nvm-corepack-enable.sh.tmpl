@@ -7,8 +7,25 @@
 # 12 can't parse (corepack.js uses `??=`, unsupported pre-ES2021) and
 # aborts the whole script. Checking next to this version's own `node`
 # binary is what correctly no-ops on versions too old to bundle it.
+#
+# Node 25+ stopped bundling corepack at all, so the bundled shim won't
+# exist even on a current version — in that case fall back to installing
+# corepack as a global npm package for the active version before enabling
+# it. Versions too old for corepack (pre-14.19/16.9, e.g. Node 12) have no
+# npm release of corepack either, so this is gated on major version to
+# avoid npm erroring out trying to resolve one.
 node_bin="$(command -v node)"
 corepack_bin="$(dirname "$node_bin")/corepack"
 if [ -x "$corepack_bin" ]; then
   "$corepack_bin" enable
+else
+  node_major="$(node -e 'console.log(process.versions.node.split(".")[0])')"
+  case "$node_major" in
+    [0-9]|1[0-3]) : ;; # Node <14: no corepack release exists, nothing to install
+    *)
+      npm install -g corepack
+      corepack_bin="$(dirname "$node_bin")/corepack"
+      [ -x "$corepack_bin" ] && "$corepack_bin" enable
+      ;;
+  esac
 fi

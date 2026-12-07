@@ -5,8 +5,9 @@
 # pin which version `nvm alias default` selects, same convention as
 # sdkman-packages.txt. corepack is re-enabled for every version installed,
 # since its shims live under that version's own bin directory, not shared
-# across versions — skipped on versions too old to bundle it (pre-14.19/16.9,
-# e.g. Node 12).
+# across versions — installed via npm first on versions that don't bundle
+# it (Node 25+ ships none at all), skipped entirely on versions too old to
+# have any corepack release (pre-14.19/16.9, e.g. Node 12).
 # No -u: nvm.sh references optional env vars without defaults and assumes
 # nounset is off.
 set -eo pipefail

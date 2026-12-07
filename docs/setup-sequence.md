@@ -292,15 +292,19 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
    version if missing and reverting to nvm's default on leaving the project.
 9. **Node versions** — installed from
    [`dot_config/dotfiles/nvm-versions.txt`](../dot_config/dotfiles/nvm-versions.txt)
-   (ships with Node 24 — pinned as the default via the `default` marker,
-   same convention as `sdkman-packages.txt` — plus Node 12). `corepack
-   enable` is run for every version installed, since its shims live under
-   that version's own bin directory rather than being shared across
-   versions, so pnpm/yarn versions come from each project's `package.json`
-   `packageManager` field regardless of which Node version is active. This
-   step never upgrades a pinned major (`nvm install 24` no-ops once any 24.x
-   exists) — `update-node [--all]` (item 25) does, using `nvm version-remote`
-   plus `--reinstall-packages-from` to carry the old patch's globals over.
+   (ships with Node 26 — pinned as the default via the `default` marker,
+   same convention as `sdkman-packages.txt` — plus Node 24 and Node 12).
+   `corepack enable` is run for every version installed, since its shims
+   live under that version's own bin directory rather than being shared
+   across versions, so pnpm/yarn versions come from each project's
+   `package.json` `packageManager` field regardless of which Node version
+   is active. Node 25+ stopped bundling corepack, so for those versions it's
+   installed as a global npm package first, then enabled the same way;
+   versions too old to have any corepack release (pre-14.19/16.9, e.g.
+   Node 12) skip this entirely. This step never upgrades a pinned major
+   (`nvm install 24` no-ops once any 24.x exists) — `update-node [--all]`
+   (item 25) does, using `nvm version-remote` plus
+   `--reinstall-packages-from` to carry the old patch's globals over.
 10. **Node global packages** — installed from
    [`dot_config/dotfiles/node-globals.txt`](../dot_config/dotfiles/node-globals.txt)
    against **every** Node version in `nvm-versions.txt`, not just the
@@ -1706,4 +1710,4 @@ candidates only ever need one line, but when a candidate has more than one
 a third field on the line that should win, rather than relying on install
 order. `nvm-versions.txt` and `pyenv-versions.txt` follow the same
 convention, just with `version [default]` as the two fields (e.g.
-`24 default` / `12` for Node, `3.14.7 default` for Python).
+`26 default` / `24` / `12` for Node, `3.14.7 default` for Python).
