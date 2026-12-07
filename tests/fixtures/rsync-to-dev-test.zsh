@@ -52,6 +52,9 @@ expect_failure() {
 
 : > "$TEST_RSYNC_LOG"
 : > "$TEST_SSH_LOG"
+# WSL transfers require ssh-login's Linux SSH; the WSL-only block below
+# checks the refusal without it.
+[ "$PLATFORM" != wsl ] || export DOTFILES_SSH_USE_LOCAL_AGENT=1
 bi-dev-copy-qe-all || fail 'bi combined deploy should succeed with stubbed commands'
 qs-dev-copy-qe-all || fail 'qs combined deploy should succeed with stubbed commands'
 [ "$(count_calls __RSYNC__ "$TEST_RSYNC_LOG")" -eq 10 ] || fail 'expected five rsync transfers per combined deploy'
@@ -121,6 +124,16 @@ if [ "$PLATFORM" = wsl ]; then
   DOTFILES_SSH_USE_LOCAL_AGENT=1 bi-dev-copy-qe-properties || fail 'WSL local-agent rsync should work'
   grep -F 'ControlPath=/tmp/ssh-copy-to-dev-%C' "$TEST_RSYNC_LOG" >/dev/null || fail 'WSL local-agent mode should retain SSH multiplexing'
   grep -F 'ControlPath=/tmp/ssh-copy-to-dev-%C' "$TEST_SSH_LOG" >/dev/null || fail 'WSL local-agent permission SSH should retain multiplexing'
+  : > "$TEST_RSYNC_LOG"
+  : > "$TEST_SSH_LOG"
+  unset DOTFILES_SSH_USE_LOCAL_AGENT
+  expect_failure 1 bi-dev-copy-qe-jars
+  expect_failure 1 qs-dev-copy-qe-all
+  [ "$(count_calls __RSYNC__ "$TEST_RSYNC_LOG")" -eq 0 ] || fail 'WSL must not rsync over Windows SSH without ssh-login'
+  [ "$(count_calls __SSH__ "$TEST_SSH_LOG")" -eq 0 ] || fail 'WSL must not run permission SSH without ssh-login'
+  refusal="$(_rsync-to-dev test-host /safe/destination test-owner "$TEST_HOME/projects/bi-quote-engine/src/main/webapp/index.html" 2>&1)" \
+    && fail 'WSL rsync without ssh-login should fail'
+  [[ "$refusal" == *"run 'ssh-login' first"* ]] || fail 'WSL refusal should point at ssh-login'
 else
   : > "$TEST_RSYNC_LOG"
   bi-dev-copy-qe-properties || fail 'macOS rsync should work'

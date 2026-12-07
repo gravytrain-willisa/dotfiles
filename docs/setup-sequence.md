@@ -458,8 +458,10 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     `known_hosts`; Linux config is not consulted. Commands using absolute
     `/usr/bin/ssh`, Linux control sockets, local paths in options, proxies or
     terminal allocation may need Linux SSH; run `ssh-login` first. Simple SSH
-    commands and binary `rsync` streams passed a disposable local-endpoint
-    test, not a guarantee for every path, proxy or TTY. The Linux
+    commands and small binary `rsync` streams passed a disposable
+    local-endpoint test, not a guarantee for every path, proxy or TTY; large
+    real-network `rsync` transfers were seen to lose bytes over Windows SSH,
+    so `_rsync-to-dev` requires `ssh-login` on WSL. The Linux
     `/usr/bin/scp` and `/usr/bin/sftp` call `/usr/bin/ssh` directly, bypassing
     the PATH wrapper and its Windows 1Password agent; use `rsync` or run
     `ssh-login` first.
@@ -1111,8 +1113,12 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       extraneous files when syncing a whole directory, not an explicit list
       of individual files/globs. Empty or missing sources fail before rsync
       runs, preventing an empty source set from deleting destination content.
-      Linux/macOS SSH uses `ControlMaster`/`ControlPersist`; direct WSL mode
-      omits the Linux control-socket path because Windows SSH cannot use it.
+      SSH uses `ControlMaster`/`ControlPersist`. On WSL the helper refuses to
+      run unless `ssh-login` is active (`DOTFILES_SSH_USE_LOCAL_AGENT=1`):
+      over Windows SSH, large transfers lost bytes in the WSL↔Windows pipe
+      (`write failed 11: Resource temporarily unavailable`, then rsync's
+      `Invalid block length ... protocol incompatibility`), so it uses Linux
+      SSH with the local agent.
 
       The rsync itself passes `--no-perms --no-owner --no-group`, so local
       staging metadata cannot be applied to the destination. New files are

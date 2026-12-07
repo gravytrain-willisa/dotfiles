@@ -892,15 +892,16 @@ _rsync-to-dev() {
       ;;
   esac
 {{- if and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower)) }}
-  # Windows OpenSSH cannot use this Linux control-socket path. Direct
-  # 1Password access uses separate connections; the Linux cache can multiplex.
-  local ssh_opts=()
-  if [ "${DOTFILES_SSH_USE_LOCAL_AGENT:-}" = 1 ]; then
-    ssh_opts=(-o ControlMaster=auto -o ControlPersist=60 -o "ControlPath=/tmp/ssh-copy-to-dev-%C")
+  # Windows OpenSSH (the WSL default) corrupts large rsync streams: the
+  # WSL<->Windows pipe drops bytes under back-pressure ("write failed 11:
+  # Resource temporarily unavailable", then "Invalid block length ...
+  # protocol incompatibility"). Require ssh-login's Linux OpenSSH + local agent.
+  if [ "${DOTFILES_SSH_USE_LOCAL_AGENT:-}" != 1 ]; then
+    print -u2 -- "_rsync-to-dev: Windows SSH corrupts large rsync transfers on WSL; run 'ssh-login' first, then retry."
+    return 1
   fi
-{{- else }}
-  local ssh_opts=(-o ControlMaster=auto -o ControlPersist=60 -o "ControlPath=/tmp/ssh-copy-to-dev-%C")
 {{- end }}
+  local ssh_opts=(-o ControlMaster=auto -o ControlPersist=60 -o "ControlPath=/tmp/ssh-copy-to-dev-%C")
   local stage f transfer_status=0 cleanup_status=0
   stage="$(mktemp -d)" || {
     print -u2 -- "_rsync-to-dev: could not create staging directory"
@@ -1065,6 +1066,9 @@ Quote-engine dev deploys:
   qs-dev-copy-qe-properties         rsync QuoteSearcher Tomcat config to the dev Tomcat on qs-app-dev.
   qs-dev-copy-qe-web                rsync QuoteSearcher quote-engine web files to the dev Tomcat on qs-app-dev.
   Deploy note                       Requires noninteractive sudo as the destination owner; --delete is scoped; failures stop *-all.
+{{- if and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower)) }}
+  WSL deploy note                   Run ssh-login first; Windows SSH corrupts large rsync transfers.
+{{- end }}
 
 Direct server connections (ssh ubuntu@<host>, via the 1Password SSH agent):
 EOF

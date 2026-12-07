@@ -158,7 +158,7 @@ Chezmoi can't do these for you. Item numbers below refer to
 | `cd-projects` | `cd ~/projects` |
 | `cd-chezmoi` | `cd ~/.local/share/chezmoi` (the chezmoi source directory) |
 | `kgm-connect-to-jump-server <stage> <ip>` / `triton-connect-to-jump-server <stage> <ip>` | SSH tunnel to that system's jump box (needs `aws-login`; WSL-local tunnels also need `ssh-login`; set `DOTFILES_JUMP_USE_WINDOWS_SSH=1` for Windows-side DB clients) |
-| `bi-dev-copy-qe-all` / `qs-dev-copy-qe-all` | Run that system's catalina, properties, jars and web copies below in order, stopping at the first failure |
+| `bi-dev-copy-qe-all` / `qs-dev-copy-qe-all` | Run that system's catalina, properties, jars and web copies below in order, stopping at the first failure (on WSL, every `*-dev-copy-qe-*` needs `ssh-login` first) |
 | `bi-dev-copy-qe-jars` / `qs-dev-copy-qe-jars` | rsync `target/*.jar` + `target/dependency/*.jar` from `~/projects/(bi\|qs)-quote-engine` to that system's `*-app-dev` Tomcat lib dir |
 | `bi-dev-copy-qe-properties` / `qs-dev-copy-qe-properties` | rsync `~/projects/sysadmin-tools/tomcat/application-configs/(bedfords\|quotesearcher)-dev` to that system's `*-app-dev` `~/gtconf` |
 | `bi-dev-copy-qe-catalina` / `qs-dev-copy-qe-catalina` | rsync `bin/` + `conf/` from `~/projects/sysadmin-tools/tomcat/catalina/(bedfords\|quotesearcher)-dev` to that system's `*-app-dev` `~/tomcat/{bin,conf}` |
@@ -176,6 +176,10 @@ sources are rejected before rsync can delete anything. Existing destination
 files must be writable by the target user, or the transfer fails and the
 server-side ownership/permissions need correcting. A failed transfer or
 permission update is returned to the caller, so `*-all` stops immediately.
+On WSL these commands refuse to run until `ssh-login` has been run: Windows
+SSH drops bytes from large rsync streams (`write failed 11: Resource
+temporarily unavailable`, then `Invalid block length ... protocol
+incompatibility`), so they use Linux SSH with the local agent instead.
 
 **`apply` renders whatever is already checked out in the source dir
 (`~/.local/share/chezmoi`) — it never fetches from GitHub.** If a change was
@@ -273,8 +277,9 @@ loaded locally, so personal Git authentication and signing require direct
 1Password mode. Older explicit aliases such as `github.com-personal` are not
 preserved; canonical remotes need no changes.
 
-On WSL, PATH-based `ssh` (including `rsync`) uses Windows SSH. A local test
-confirmed binary `rsync` streams work. The Linux `/usr/bin/scp` and
+On WSL, PATH-based `ssh` (including `rsync`) uses Windows SSH. Small `rsync`
+transfers work, but large ones can be corrupted (see the dev-copy note above),
+so the `*-dev-copy-qe-*` commands require `ssh-login`. The Linux `/usr/bin/scp` and
 `/usr/bin/sftp` call `/usr/bin/ssh` directly and cannot use the Windows agent;
 use `rsync` or run `ssh-login` first. The jump-server command requires
 `ssh-login` to bind its database tunnels on WSL loopback. If the database
@@ -675,8 +680,9 @@ OpenSSH: it copies the selected key into the local agent's memory for
 Use `ssh-logout` to clear it and return to direct 1Password access. See
 `docs/setup-sequence.md` item 15.
 
-WSL's PATH-based `ssh` uses Windows OpenSSH, and a tested `rsync` transfer can
-use it too. The Linux `/usr/bin/scp` and `/usr/bin/sftp` call `/usr/bin/ssh`
+WSL's PATH-based `ssh` uses Windows OpenSSH. Small `rsync` transfers work over
+it, but large ones can be corrupted, so the `*-dev-copy-qe-*` commands require
+`ssh-login`. The Linux `/usr/bin/scp` and `/usr/bin/sftp` call `/usr/bin/ssh`
 directly, so they cannot reach 1Password in the default mode; use `rsync` or
 run `ssh-login` first. The jump-server command keeps database tunnels inside
 WSL by requiring `ssh-login` and using Linux SSH with that local agent. If the
