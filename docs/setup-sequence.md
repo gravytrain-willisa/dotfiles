@@ -547,7 +547,8 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       `~/.aws/config`) never actually comes up in practice. The AWS SAM
       CLI is handled the same way (`winget install --id Amazon.SAM-CLI
       -e`, giving `sam.cmd`) alongside the Homebrew `aws-sam-cli` used
-      inside WSL, and is upgraded by `update-all` too.
+      inside WSL, and is upgraded by `update-all` too (both the zsh one and
+      native Windows' PowerShell one, item 29).
 
     **`op-desktop` needs three env vars on every platform, not just WSL** —
     `AWS_VAULT_BACKEND`, `AWS_VAULT_OP_VAULT_ID`, and
@@ -1401,7 +1402,8 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     Once a repo's migration is finished and GitHub is the sole source of
     truth, remove its line here — this manifest is for the transition only.
 25. **`update-all`** — a `dot_zshrc.tmpl` function that updates everything
-    this setup depends on in one go:
+    this setup depends on in one go (native Windows has a PowerShell
+    counterpart, see item 29):
     ```bash
     update-all
     ```
@@ -1727,8 +1729,32 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     Windows PowerShell 5.1 reads those as the ANSI code page. Each script
     takes `-DryRun`, which prints the commands it would run instead;
     [`tests/test-windows-tools.sh`](../tests/test-windows-tools.sh) uses it.
-    Native mode has no `update-all`: upgrades are `winget upgrade --id`,
-    `git pull` in `<root>\pyenv`, and manifest edits followed by `chezmoi apply`.
+
+    **Native `update-all`.**
+    [`dot_config/dotfiles/update-all.ps1.tmpl`](../dot_config/dotfiles/update-all.ps1.tmpl)
+    (installed as `~\.config\dotfiles\update-all.ps1`) is item 25's
+    counterpart, run as `update-all` through
+    [`dot_local/bin/update-all.cmd`](../dot_local/bin/update-all.cmd), a
+    launcher in `~\.local\bin` (which `0028` adds to the user `PATH`) that
+    starts it with `-ExecutionPolicy Bypass`. A `.cmd` rather than a
+    `$PROFILE` function so it works from cmd, scripts and agents too, and
+    the `.ps1` stays off `PATH` so PowerShell's `.ps1`-first lookup can't
+    pick it and trip a `Restricted` policy. It runs `chezmoi update`, then
+    relaunches its freshly applied self with `-SkipChezmoiUpdate` (the
+    Windows stand-in for item 25's `exec zsh`) for the rest:
+    `winget upgrade --id` for `winget.aws_packages` plus
+    `AuthorSoftware.NVMWindows` (scoped, never `--all`; "no update" and "not
+    installed" exits are fine, anything else a warning); the newest patch of
+    each `nvm-versions.txt` line, installed with its `node-globals.txt`
+    packages (not the previous patch's, unlike Unix nvm's
+    `--reinstall-packages-from`), and the `default` one made nvm's default;
+    `npm-check-updates` minor/patch updates per version, majors only listed,
+    as item 25 does, then `reshim`; and `git pull --ff-only` of pyenv-win
+    plus `pyenv update`. Python versions stay pinned in the manifest. One
+    failing step doesn't stop the others; it exits 1 at the end if any
+    failed. The Node helpers it shares with `0029` (version resolution,
+    constraint matching, global installs, setting the default) live in
+    `windows-provision.ps1.tmpl`, and it takes `-DryRun` like the scripts.
 
 30. **Non-interactive shells (`~/.zshenv`, `env.sh`, `~/.bash_env`)** —
     `~/.zshrc` is read only by interactive zsh, so an agent, `zsh script`,
