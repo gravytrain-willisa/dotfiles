@@ -1,0 +1,51 @@
+param([switch]$DryRun)
+{{ template "windows-provision.ps1.tmpl" . }}
+# Native Windows only (see .chezmoiignore). Installs the same AWS/1Password
+# CLIs WSL mode puts on the Windows side (winget.aws_packages in
+# .chezmoidata/dotfiles.yaml, shared with run_once_0015 and update-all), plus
+# nvm-windows 2.x (AuthorSoftware.NVMWindows) for run_onchange_after_0029. Re-runs whenever that
+# list changes. Only installs what's missing; upgrades are a manual
+# `winget upgrade --id <id>` here, since native mode has no update-all.
+
+$packages = @(
+{{- range .winget.aws_packages }}
+    @{ Id = '{{ .id }}'; Exe = '{{ .exe }}' },
+{{- end }}
+    @{ Id = 'AuthorSoftware.NVMWindows'; Exe = 'nvm.exe' }
+)
+
+Update-SessionPath
+$winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+if ($null -eq $winget) {
+    Write-Warning 'winget.exe not found on PATH - install these manually (App Installer from the Microsoft Store provides winget):'
+    foreach ($package in $packages) {
+        Write-Warning "  winget install --id $($package.Id) -e"
+    }
+    exit 0
+}
+
+# winget's "already installed" (APPINSTALLER_CLI_ERROR_PACKAGE_ALREADY_INSTALLED,
+# 0x8A15002B): installed but not on this process's PATH yet. Not a failure.
+$alreadyInstalled = -1978335189
+foreach ($package in $packages) {
+    if ($package.Exe -eq 'nvm.exe') {
+        # Judged by 2.x's known install locations, not by an nvm.exe on
+        # PATH, which could be legacy 1.x. 2.x isn't installed beside 1.x.
+        if (Get-NvmWindowsPath) {
+            continue
+        }
+        $nvm1 = Get-NvmWindows1Home
+        if ($nvm1) {
+            Write-Warning (Get-NvmWindows1Message $nvm1)
+            continue
+        }
+    }
+    elseif (Get-Command $package.Exe -ErrorAction SilentlyContinue) {
+        continue
+    }
+    Invoke-Native $winget.Source @('install', '--id', $package.Id, '-e', '--silent', '--accept-package-agreements', '--accept-source-agreements') -AllowedExitCodes @(0, $alreadyInstalled)
+}
+
+if (-not $DryRun) {
+    Write-Output 'Windows CLI tools are installed. Open a new terminal if a newly installed command is not found.'
+}

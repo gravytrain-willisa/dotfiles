@@ -2,7 +2,7 @@
 
 Personal [chezmoi](https://www.chezmoi.io/)-managed dotfiles for provisioning
 a consistent development environment on macOS and WSL2 Ubuntu, with a
-Git-only native Windows mode. GitHub account: `gravytrain-willisa`.
+lighter native Windows mode (Git, AWS/1Password CLIs, Node and Python). GitHub account: `gravytrain-willisa`.
 
 It provisions:
 - zsh + oh-my-zsh + starship
@@ -39,11 +39,11 @@ day-to-day path: install, customize, common commands, and troubleshooting.
 ## Prerequisites
 
 - macOS or WSL2 Ubuntu for the full setup; native Windows supports the
-  Git-only mode described below.
+  lighter mode described below (Git, AWS/1Password CLIs, Node and Python).
 - GitHub access to this **private** repository — the Quick start command
   below will fail on the initial `git clone` without it.
 - `curl` and `git` available for the macOS/WSL quick start; native Windows
-  requires Git for Windows and chezmoi to be installed before its Git-only
+  requires Git for Windows and chezmoi to be installed before its
   bootstrap.
 - Optional but expected: Docker Desktop and the 1Password desktop app (see
   the manual checklist below for what each unlocks).
@@ -56,7 +56,7 @@ On a new macOS or WSL2 Ubuntu machine:
 sh -c "$(curl -fsLS get.chezmoi.io)" -- -b "$HOME/.local/bin" init --apply gravytrain-willisa/dotfiles && exec zsh
 ```
 
-For Git-only setup on native Windows, follow [Native Windows Git](#native-windows-git).
+For setup on native Windows, follow [Native Windows Git](#native-windows-git).
 
 That single command runs every automatable setup step — it pulls the repo
 and runs the chezmoi scripts in order, including getting itself and `zsh`
@@ -199,10 +199,12 @@ than the one you're already editing).
 | GitHub owners, names, emails, and authentication/signing fingerprints | `git.default_ssh_owner`, `git.sign_commits`, and `git.ssh_accounts` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
 | Brew packages (plain formula, or `user/tap/formula` for a third-party tap; optional `[force-link]` to force-link a keg-only formula on macOS) | [`dot_config/dotfiles/brew-packages.txt`](dot_config/dotfiles/brew-packages.txt) |
 | SDKMAN candidates (Java/Gradle/Maven) | [`dot_config/dotfiles/sdkman-packages.txt`](dot_config/dotfiles/sdkman-packages.txt) |
-| Node versions | [`dot_config/dotfiles/nvm-versions.txt`](dot_config/dotfiles/nvm-versions.txt) |
-| Global npm packages | [`dot_config/dotfiles/node-globals.txt`](dot_config/dotfiles/node-globals.txt) |
-| Python versions | [`dot_config/dotfiles/pyenv-versions.txt`](dot_config/dotfiles/pyenv-versions.txt) |
-| Global pip packages | [`dot_config/dotfiles/pip-packages.txt`](dot_config/dotfiles/pip-packages.txt) |
+| Node versions (nvm; nvm-windows on native Windows) | [`dot_config/dotfiles/nvm-versions.txt`](dot_config/dotfiles/nvm-versions.txt) |
+| Global npm packages (also native Windows) | [`dot_config/dotfiles/node-globals.txt`](dot_config/dotfiles/node-globals.txt) |
+| Python versions (pyenv; pyenv-win on native Windows) | [`dot_config/dotfiles/pyenv-versions.txt`](dot_config/dotfiles/pyenv-versions.txt) |
+| Global pip packages (also native Windows) | [`dot_config/dotfiles/pip-packages.txt`](dot_config/dotfiles/pip-packages.txt) |
+| Where native Windows keeps Node/Python runtimes and npm/pip caches (outside the user profile, default `C:\dev-tools`) | `windows.tools_root` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
+| Windows-native AWS/1Password CLIs installed via winget (WSL and native Windows), and upgraded by `update-all` on WSL | `winget.aws_packages` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
 | Docker images to pull | [`dot_config/dotfiles/docker-images.txt`](dot_config/dotfiles/docker-images.txt) |
 | Repos to clone into `~/projects` | [`dot_config/dotfiles/git-repos.txt`](dot_config/dotfiles/git-repos.txt) |
 | Beanstalk → GitHub migration pairs | [`dot_config/dotfiles/beanstalk-github-migrations.txt`](dot_config/dotfiles/beanstalk-github-migrations.txt) |
@@ -300,8 +302,10 @@ key, session or when locked, despite the four-hour remembered-approval setting.
 
 ### Native Windows Git
 
-This repo has a **Git-only native Windows mode**; it does not provision other
-Windows dotfiles or run the Unix package setup. One Git global config serves
+This repo has a **lighter native Windows mode**: Git configuration, plus the
+AWS/1Password CLIs, nvm-windows and pyenv-win (step 6). It does not provision
+other Windows dotfiles, the shell login functions (`aws-login`, `op-login`,
+...), or the rest of the Unix package setup. One Git global config serves
 PowerShell and CMD (and Git clients such as TortoiseGit), independently of WSL
 Git. The steps below install and test it from Windows PowerShell. For testing
 uncommitted source changes in WSL, use the separate
@@ -476,8 +480,9 @@ Review the managed targets and rendered diff:
 ```
 
 Expect `.gitconfig`, `.config/git/windows-refresh.ps1`,
-`.config/git/windows-wsl.gitconfig`, and the `0027-windows-git.ps1` hook, with
-no Unix provisioning. The diff does not show all files generated by the hook.
+`.config/git/windows-wsl.gitconfig`, the `0027-windows-git.ps1` hook, and the
+`0028-windows-cli-tools.ps1`, `0029-windows-node.ps1` and
+`0030-windows-python.ps1` install scripts (step 6), with no Unix provisioning. The diff does not show all files generated by the hook.
 Do not apply unless the targets and changes are expected.
 
 #### 4. Apply and refresh
@@ -560,6 +565,117 @@ were not covered by the `git.exe` tests; use the
 [manual TortoiseGit checklist](docs/windows-git-testing.md#tortoisegit-manual-check)
 before relying on it for WSL repositories.
 
+#### 6. CLI tools, Node and Python
+
+The same apply also runs three install scripts. They only add what is missing,
+and re-run when the list or manifest they embed changes:
+
+| Script | Installs | Driven by |
+|---|---|---|
+| `0028-windows-cli-tools.ps1` | aws-vault, AWS CLI, SAM CLI, 1Password CLI and nvm-windows 2.x (`AuthorSoftware.NVMWindows`), via `winget` | `winget.aws_packages` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
+| `0029-windows-node.ps1` | Each Node version (a bare major such as `26` means its newest release) under `C:\dev-tools\nodejs` (nvm-windows' `root` setting), its npm globals, then makes the `default` version nvm's default | [`nvm-versions.txt`](dot_config/dotfiles/nvm-versions.txt), [`node-globals.txt`](dot_config/dotfiles/node-globals.txt) |
+| `0030-windows-python.ps1` | pyenv-win (cloned to `C:\dev-tools\pyenv`), each Python version, `pyenv global` for the `default` one, and the pip packages into it | [`pyenv-versions.txt`](dot_config/dotfiles/pyenv-versions.txt), [`pip-packages.txt`](dot_config/dotfiles/pip-packages.txt) |
+
+Node versions, pyenv-win with its Python versions, and the npm/pip download
+caches (`npm_config_cache`, `PIP_CACHE_DIR`) all live under `C:\dev-tools`,
+outside your user profile: they add up to a gigabyte or so of small files that
+shouldn't slow down profile backups. Change the location with
+`windows.tools_root` in `.chezmoidata/dotfiles.yaml`; it must be a folder you
+can create without admin, which Windows allows at `C:\` by default.
+
+Expect UAC prompts from winget installers. nvm-windows 2.x switches versions
+through shims, so setting the default needs no elevation. If the first apply
+stops at `0029` because nvm-windows can't be found yet, open a new PowerShell
+window and apply again. If a legacy nvm-windows **1.x** is installed
+(`NVM_HOME` is set), `0029` stops instead: remove it as described under
+"Starting over" below. If `0030` warns that
+`python` resolves elsewhere, turn off `python.exe`/`python3.exe` under
+**Settings > Apps > Advanced app settings > App execution aliases**. Corepack
+isn't enabled on Windows; run `corepack enable` in an elevated shell if a
+project needs it.
+
+In a new PowerShell window, verify:
+
+```powershell
+aws --version; aws-vault --version; sam --version; op --version
+nvm list; node -v; claude --version
+pyenv versions; python -m pip show pipx
+```
+
+Native mode has no `update-all`. Upgrade with
+`winget upgrade --id <id> -e` for each package above and
+`git -C C:\dev-tools\pyenv pull` for pyenv-win; a new Node or Python
+patch is installed by editing the manifest and applying again. Using aws-vault
+with 1Password still needs the persistent Windows env vars from the manual
+setup checklist.
+
+##### Starting over (removing nvm-windows and pyenv-win)
+
+To test from a clean slate, or to replace a legacy nvm-windows **1.x** install
+(which `0029` refuses to work alongside), remove both tools in a normal
+(non-admin) PowerShell window. Close any terminals or editors running `node`
+or `python` first.
+
+nvm-windows 2.x (what this setup installs; Apps list: "NVM for Windows").
+Uninstall each Node version first, which also removes its "Node.js ... via
+nvm-windows" Apps entry, then nvm itself. Versions under `windows.tools_root`
+are not removed by the uninstaller, hence the last line:
+
+```powershell
+$toolsRoot = 'C:\dev-tools'   # windows.tools_root in .chezmoidata/dotfiles.yaml
+$nvm2 = Join-Path $env:LOCALAPPDATA 'Author Software\nvm'   # or Program Files\Author Software\nvm for an all-users install
+& "$nvm2\nvm.exe" list
+& "$nvm2\nvm.exe" uninstall 24.19.0   # repeat for each version listed
+winget uninstall --id AuthorSoftware.NVMWindows -e   # or run "$nvm2\unins000.exe"
+foreach ($p in $nvm2, "$toolsRoot\nodejs") { if (Test-Path $p) { Remove-Item -Recurse -Force $p } }
+```
+
+Legacy nvm-windows 1.x (winget `CoreyButler.NVMforWindows`, sets `NVM_HOME`):
+
+```powershell
+winget uninstall --id CoreyButler.NVMforWindows -e
+foreach ($p in 'C:\nvm4w', "$env:LOCALAPPDATA\nvm", "$env:APPDATA\nvm") { if (Test-Path $p) { Remove-Item -Recurse -Force $p } }
+```
+
+pyenv-win has no uninstaller; delete its folder. Check `$env:PYENV` first if
+it was installed somewhere else, e.g. by hand:
+
+```powershell
+foreach ($p in "$toolsRoot\pyenv", "$env:USERPROFILE\.pyenv") { if (Test-Path $p) { Remove-Item -Recurse -Force $p } }
+```
+
+Then remove their user environment variables and `PATH` entries. The `PATH`
+edit goes through the registry so other entries' `%VAR%` references survive;
+it prints what it removes:
+
+```powershell
+$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+$raw = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+$pattern = '\\pyenv-win\\|\\Author Software\\nvm|\\nvm4w\\|%NVM_HOME%|%NVM_SYMLINK%|\\dev-tools\\nodejs'
+$entries = $raw -split ';' | Where-Object { $_ }
+$entries | Where-Object { $_ -match $pattern } | ForEach-Object { "Removing from PATH: $_" }
+$key.SetValue('Path', (($entries | Where-Object { $_ -notmatch $pattern }) -join ';'), 'ExpandString')
+$key.Close()
+foreach ($name in 'PYENV', 'PYENV_ROOT', 'PYENV_HOME', 'NVM_HOME', 'NVM_SYMLINK', 'npm_config_cache', 'PIP_CACHE_DIR') {
+    [Environment]::SetEnvironmentVariable($name, $null, 'User')
+}
+```
+
+If nvm-windows 1.x was installed for all users, `NVM_HOME`/`NVM_SYMLINK` and
+its `PATH` entries are machine-wide instead: remove those in **System
+Properties > Environment Variables** as an administrator. Optionally delete the
+download caches too (`$toolsRoot\cache`, `%LOCALAPPDATA%\npm-cache`,
+`%LOCALAPPDATA%\pip\Cache`).
+
+If these scripts already ran on this machine, make chezmoi run them again on
+the next apply, then open a **new** PowerShell window (so the old `PATH` is
+gone) and apply:
+
+```powershell
+& $chezmoi state delete-bucket --bucket=entryState
+& $chezmoi apply --verbose
+```
+
 #### Recovery
 
 Keep `$backup` until satisfied. To undo, save any changes made since the
@@ -594,7 +710,7 @@ generated files and refresh behavior, see
   content back in first).
 - The Windows PowerShell profile setup from WSL is append-only, not
   chezmoi-owned — only one line gets injected; the rest of your profile is
-  left untouched. Native Windows Git-only mode does not edit the profile.
+  left untouched. Native Windows mode does not edit the profile.
 - WSL-exported shell env vars do **not** reach Windows-native binaries
   (`aws-vault.exe`, `aws.exe`, `sam.exe`, `op.exe`) — those need a persistent Windows
   user env var instead (see the manual checklist above).
@@ -869,7 +985,9 @@ error messages you might hit.
 ### SSH routing checks
 
 Run `bash tests/test-git-routing.sh`, `bash tests/test-wsl-ssh.sh`,
-`bash tests/test-clean-shells.sh`, and `bash tests/test-windows-git.sh` with
+`bash tests/test-clean-shells.sh`, `bash tests/test-windows-git.sh`, and
+`bash tests/test-windows-tools.sh` (native Windows install scripts, run with
+`-DryRun` so nothing is installed) with
 `chezmoi`, Git, OpenSSH and zsh
 installed. They use throwaway keys and isolated temporary repositories, not
 real remotes; the Windows Git test also exercises native PowerShell when it is
@@ -941,7 +1059,8 @@ source dir directly instead.
 ## Repo layout
 
 ```
-Documentation
+Documentation (repo-only: README.md, CLAUDE.md, AGENTS.md, docs/ and tests/ are
+kept out of $HOME by .chezmoiignore)
   docs/setup-sequence.md                 ordered setup rationale and details
   docs/windows-git-testing.md             native Windows Git setup and test guide
 
@@ -952,6 +1071,7 @@ Shared config / data
   .chezmoitemplates/sudo-timeout-backstop.sh.tmpl shared sudo-cleanup-backstop snippet
   .chezmoitemplates/jrebel-install.sh.tmpl shared JRebel agent download/extract snippet
   .chezmoitemplates/git-signing-key.sh.tmpl shared git signing public-key fetch snippet
+  .chezmoitemplates/windows-provision.ps1.tmpl shared helpers for the native Windows install scripts
 
 Package manifests (editable, additive-only — see "How to customize")
   dot_config/dotfiles/brew-packages.txt
@@ -974,7 +1094,7 @@ Shell/profile templates -> target files
   dot_zprofile                          -> ~/.zprofile (macOS only; re-applies env.sh after path_helper)
   dot_local/bin/executable_op, _aws-vault, _dotfiles-env-status.tmpl -> ~/.local/bin/ (op/aws-vault wrap the Windows .exe, WSL only)
   dot_gitconfig.tmpl                    -> ~/.gitconfig
-  dot_config/git/windows-refresh.ps1.tmpl -> ~/.config/git/windows-refresh.ps1 (Windows Git-only mode)
+  dot_config/git/windows-refresh.ps1.tmpl -> ~/.config/git/windows-refresh.ps1 (native Windows mode)
   dot_aws/config.tmpl                   -> ~/.aws/config
   private_dot_ssh/config.tmpl           -> ~/.ssh/config (dir mode 0700)
 
@@ -1016,6 +1136,9 @@ Install scripts, in execution order (see docs/setup-sequence.md)
   run_onchange_0025-fetch-git-signing-key.sh.tmpl       (needs 1Password CLI; warns, doesn't fail, if unavailable)
   run_after_0026-link-major-versions.sh.tmpl            (every apply: node/python/java major-version symlinks)
   run_after_0027-windows-git.ps1.tmpl                   (Windows only: refresh native Git identities and public keys)
+  run_onchange_after_0028-windows-cli-tools.ps1.tmpl    (Windows only: AWS/1Password CLIs + nvm-windows via winget)
+  run_onchange_after_0029-windows-node.ps1.tmpl         (Windows only: nvm-windows versions + npm globals)
+  run_onchange_after_0030-windows-python.ps1.tmpl       (Windows only: pyenv-win, Python versions + pip packages)
 ```
 
 ## WSL2 disk space management (Windows side, manual)
@@ -1108,7 +1231,8 @@ automatic/instant even with sparse mode on.
 ## Notes
 
 - The full dev environment is intended for WSL2 (Ubuntu) on Windows or macOS;
-  native Windows support is Git-only — see the cross-platform dev setup reference
+  native Windows support is limited to Git, the AWS/1Password CLIs, Node and
+  Python — see the cross-platform dev setup reference
   doc this was built from for the full rationale. That includes not living
   under `/mnt/c/...` long-term (slow `node_modules` installs, sluggish `git
   status`, Docker bind-mount weirdness) — the symlink trick above is a

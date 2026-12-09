@@ -1,0 +1,166 @@
+param([switch]$DryRun)
+{{ template "windows-provision.ps1.tmpl" . }}
+# Native Windows only (see .chezmoiignore). The nvm-windows 2.x counterpart of
+# run_onchange_0008-nvm-versions + run_onchange_0009-node-globals, driven by
+# the same two manifests (embedded below, so editing either re-runs this):
+#
+# - nvm-versions.txt: "version [default]". A bare major (26) resolves to
+#   the newest 26.x.y from nodejs.org's release index, like Linux nvm does,
+#   rather than relying on nvm-windows' own partial-version handling.
+# - node-globals.txt: "package [constraint...]", same >=/<=/==/=/>/<
+#   major-version rules as 0009, all constraints on a line ANDed.
+#
+# Globals are installed with each version's own npm.cmd rather than by
+# switching versions with `nvm use`; only the "default" version is
+# activated, once, and only if it isn't already the default. 2.x switches
+# through shims, so that needs no elevation.
+#
+# Versions live under windows.tools_root (<root>\nodejs, set with
+# `nvm cfg set root=...`), not 2.x's default under
+# %LOCALAPPDATA%\Author Software\nvm\installs, so hundreds of MB of
+# node_modules stay out of profile backups; so does the npm cache
+# (npm_config_cache=<root>\cache\npm). nvm.exe itself stays where its
+# installer put it.
+#
+# Corepack is not enabled here (0008 does on Unix): run `corepack enable`
+# yourself in an elevated shell if a project needs it.
+
+$nvmVersions = @(Get-ManifestEntries (ConvertFrom-Base64Utf8 '{{ include "dot_config/dotfiles/nvm-versions.txt" | b64enc }}'))
+$nodeGlobals = @(Get-ManifestEntries (ConvertFrom-Base64Utf8 '{{ include "dot_config/dotfiles/node-globals.txt" | b64enc }}'))
+
+Update-SessionPath
+$nvm1 = Get-NvmWindows1Home
+if ($nvm1) {
+    throw (Get-NvmWindows1Message $nvm1)
+}
+$nvm = Get-NvmWindowsPath
+if (-not $nvm) {
+    if (-not $DryRun) {
+        throw 'nvm-windows 2.x was not found under Author Software\nvm in LOCALAPPDATA or Program Files. run_onchange_after_0028-windows-cli-tools installs it (winget AuthorSoftware.NVMWindows); open a new terminal and run chezmoi apply again.'
+    }
+    $nvm = 'C:\nvm-dry-run\nvm.exe'
+}
+
+# Versions already installed under an old root are not moved; they stay
+# where they are (remove them with `nvm uninstall` before changing root).
+$nodeRoot = Join-Path $toolsRoot 'nodejs'
+$currentRoot = ''
+if (-not $DryRun) {
+    $currentRoot = ((& $nvm cfg get root) -join '').Trim()
+}
+if ($currentRoot.TrimEnd('\') -ne $nodeRoot) {
+    Initialize-Directory $nodeRoot
+    Invoke-Native $nvm @('cfg', 'set', "root=$nodeRoot")
+}
+
+$npmCache = Join-Path $toolsRoot 'cache\npm'
+Initialize-Directory $npmCache
+Set-UserEnv 'npm_config_cache' $npmCache
+
+$script:nodeIndex = $null
+function Resolve-NodeVersion {
+    param([string]$Version)
+
+    $version = $Version.TrimStart('v')
+    if ($version -match '^\d+\.\d+\.\d+$') {
+        return $version
+    }
+    if ($null -eq $script:nodeIndex) {
+        if ($env:DOTFILES_NODE_INDEX_FILE) {
+            $script:nodeIndex = Get-Content -Raw -LiteralPath $env:DOTFILES_NODE_INDEX_FILE | ConvertFrom-Json
+        }
+        else {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+            $script:nodeIndex = Invoke-RestMethod -Uri 'https://nodejs.org/dist/index.json' -UseBasicParsing
+        }
+    }
+    # The index is ordered newest first.
+    $prefix = "v$version."
+    foreach ($release in $script:nodeIndex) {
+        if (([string]$release.version).StartsWith($prefix)) {
+            return ([string]$release.version).TrimStart('v')
+        }
+    }
+    throw "No Node.js release matches '$Version' (from nvm-versions.txt)."
+}
+
+function Test-NodeConstraint {
+    param([string]$Token, [int]$Major)
+
+    if ($Token -notmatch '^(>=|<=|==|>|<|=)(\d+)$') {
+        Write-Warning "Ignoring package with invalid version constraint '$Token'"
+        return $false
+    }
+    $number = [int]$Matches[2]
+    switch -exact ($Matches[1]) {
+        '>=' { return $Major -ge $number }
+        '<=' { return $Major -le $number }
+        '==' { return $Major -eq $number }
+        '=' { return $Major -eq $number }
+        '>' { return $Major -gt $number }
+        '<' { return $Major -lt $number }
+    }
+}
+
+$defaultVersion = $null
+foreach ($entry in $nvmVersions) {
+    $resolved = Resolve-NodeVersion $entry.Value
+    $nodeDir = Join-Path $nodeRoot "v$resolved"
+    if (-not (Test-Path -LiteralPath (Join-Path $nodeDir 'node.exe'))) {
+        Invoke-Native $nvm @('install', 'version', $resolved)
+        # nvm-windows does not reliably exit non-zero on a failed install.
+        if (-not $DryRun -and -not (Test-Path -LiteralPath (Join-Path $nodeDir 'node.exe'))) {
+            throw "nvm install $resolved did not produce $nodeDir\node.exe."
+        }
+    }
+    if ($entry.Rest -contains 'default') {
+        $defaultVersion = $resolved
+    }
+
+    $major = [int]$resolved.Split('.')[0]
+    $packages = @()
+    foreach ($globalEntry in $nodeGlobals) {
+        $ok = $true
+        foreach ($token in $globalEntry.Rest) {
+            if (-not (Test-NodeConstraint $token $major)) {
+                $ok = $false
+                break
+            }
+        }
+        if ($ok) {
+            $packages += $globalEntry.Value
+        }
+    }
+    if ($packages.Count -gt 0) {
+        # This version's node.exe first on PATH, so package install scripts
+        # run under the Node they are being installed for.
+        $savedPath = $env:Path
+        try {
+            $env:Path = "$nodeDir;$env:Path"
+            Invoke-Native (Join-Path $nodeDir 'npm.cmd') (@('install', '-g', "--allow-scripts=$($packages -join ',')") + $packages)
+        }
+        finally {
+            $env:Path = $savedPath
+        }
+    }
+}
+
+if ($null -eq $defaultVersion) {
+    Write-Warning 'No version in nvm-versions.txt is marked default; leaving the active nvm-windows version unchanged.'
+}
+else {
+    $current = ''
+    if (-not $DryRun) {
+        try {
+            $current = [string]((& $nvm default --json | Out-String) | ConvertFrom-Json).default
+        }
+        catch {
+            # No default yet, or output that isn't JSON: just set it.
+            $current = ''
+        }
+    }
+    if ($current.TrimStart('v') -ne $defaultVersion) {
+        Write-Output "Setting Node $defaultVersion as the nvm-windows default."
+        Invoke-Native $nvm @('use', 'version', $defaultVersion)
+    }
+}
