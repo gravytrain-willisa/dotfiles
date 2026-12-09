@@ -39,15 +39,21 @@ function Get-NvmWindowsPath {
     return $null
 }
 
-# Legacy nvm-windows 1.x (winget CoreyButler.NVMforWindows) sets NVM_HOME;
-# 2.x doesn't. Running both would leave two Node managers fighting over
-# PATH, so its presence stops the Node setup. Returns its folder if present.
+# Legacy nvm-windows 1.x (winget CoreyButler.NVMforWindows) sets NVM_HOME to
+# its own folder. 2.x may set NVM_HOME too (2.0.1 from winget does), but
+# always to an "Author Software\nvm" folder, which 1.x never uses; nvm.exe
+# carries no file version to tell them apart. Running both would leave two
+# Node managers fighting over PATH, so 1.x's presence stops the Node setup.
+# Returns its folder if present.
 function Get-NvmWindows1Home {
     $nvmHome = Get-EnvValue 'NVM_HOME'
-    if ($nvmHome -and (Test-Path -LiteralPath (Join-Path $nvmHome 'nvm.exe'))) {
-        return $nvmHome
+    if (-not $nvmHome -or -not (Test-Path -LiteralPath (Join-Path $nvmHome 'nvm.exe'))) {
+        return $null
     }
-    return $null
+    if ($nvmHome.TrimEnd('\') -like '*\Author Software\nvm') {
+        return $null
+    }
+    return $nvmHome
 }
 
 function Get-NvmWindows1Message {

@@ -587,7 +587,7 @@ Expect UAC prompts from winget installers. nvm-windows 2.x switches versions
 through shims, so setting the default needs no elevation. If the first apply
 stops at `0029` because nvm-windows can't be found yet, open a new PowerShell
 window and apply again. If a legacy nvm-windows **1.x** is installed
-(`NVM_HOME` is set), `0029` stops instead: remove it as described under
+(`NVM_HOME` points outside an `Author Software\nvm` folder), `0029` stops instead: remove it as described under
 "Starting over" below. If `0030` warns that
 `python` resolves elsewhere, turn off `python.exe`/`python3.exe` under
 **Settings > Apps > Advanced app settings > App execution aliases**. Corepack
@@ -644,7 +644,7 @@ if ((Test-Path $parent) -and -not (Get-ChildItem -Force $parent)) { Remove-Item 
 if (Test-Path "$toolsRoot\nodejs") { Remove-Item -Recurse -Force "$toolsRoot\nodejs" }
 ```
 
-Legacy nvm-windows 1.x (winget `CoreyButler.NVMforWindows`, sets `NVM_HOME`):
+Legacy nvm-windows 1.x (winget `CoreyButler.NVMforWindows`, `NVM_HOME` outside `Author Software\nvm`):
 
 ```powershell
 winget uninstall --id CoreyButler.NVMforWindows -e

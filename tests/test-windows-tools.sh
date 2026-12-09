@@ -155,6 +155,13 @@ nvm2_cli_out="$(run_dry_in "$tmp/localappdata-nvm2" 'C:\nvm-test-missing' "$tmp/
 case "$nvm2_cli_out" in *NVMWindows*) fail "0028 reinstalled nvm-windows 2.x: $nvm2_cli_out" ;; esac
 nvm2_node_out="$(run_dry_in "$tmp/localappdata-nvm2" 'C:\nvm-test-missing' "$tmp/0029-windows-node.ps1")"
 expect "$nvm2_node_out" "DRYRUN: $nvm2_exe install version 26.3.1"
+# 2.x from winget (2.0.1+) also sets NVM_HOME to its own folder: still 2.x.
+nvm2_home="$(native_path "$tmp/localappdata-nvm2/Author Software/nvm")"
+nvm2_home_out="$(run_dry_in "$tmp/localappdata-nvm2" "$nvm2_home" "$tmp/0029-windows-node.ps1" || true)"
+case "$nvm2_home_out" in *'Legacy nvm-windows 1.x'*) fail "0029 mistook 2.x's NVM_HOME for legacy 1.x: $nvm2_home_out" ;; esac
+expect "$nvm2_home_out" "DRYRUN: $nvm2_exe install version 26.3.1"
+nvm2_home_cli_out="$(run_dry_in "$tmp/localappdata-nvm2" "$nvm2_home" "$tmp/0028-windows-cli-tools.ps1")"
+case "$nvm2_home_cli_out" in *'Legacy nvm-windows 1.x'*|*NVMWindows*) fail "0028 mishandled 2.x with NVM_HOME: $nvm2_home_cli_out" ;; esac
 
 # Legacy 1.x present (NVM_HOME with nvm.exe): 0028 doesn't install 2.x
 # beside it, 0029 stops before planning anything.

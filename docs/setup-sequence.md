@@ -1668,8 +1668,11 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       `%LOCALAPPDATA%` for a per-user install, or Program Files), not when
       any `nvm.exe` is on `PATH`: that could be the legacy **1.x**
       (`CoreyButler.NVMforWindows`, still on winget but no longer
-      developed), a different program that sets `NVM_HOME`, switches versions
-      with an elevated symlink, and has a different command set. Running
+      developed), a different program that switches versions with an
+      elevated symlink and has a different command set. Both may set
+      `NVM_HOME` (2.0.1 from winget does), so 1.x is recognised as an
+      `NVM_HOME` whose `nvm.exe` is *not* in an `Author Software\nvm`
+      folder; `nvm.exe` has no file version to check instead. Running
       both would leave two Node managers fighting over `PATH`, so when 1.x
       is present `0028` doesn't install 2.x beside it (it warns), and `0029`
       stops with a message pointing at the README's removal steps.
