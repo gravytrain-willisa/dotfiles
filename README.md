@@ -334,7 +334,10 @@ winget install --id twpayne.chezmoi --exact
 > `(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy').VerifiedAndReputablePolicyState`
 > (`0` off, `1` on, `2` evaluation).
 
-Rendering step 6's scripts from a WSL checkout of this repo. First look up
+Rendering step 6's scripts from a WSL checkout of this repo. These are
+bash/zsh commands: run them in a **WSL** terminal (from PowerShell, type
+`wsl` first), in the repo checkout (`cd ~/projects/dotfiles`), not in
+PowerShell itself. First look up
 your Windows home folder (asks `cmd.exe` for `%USERPROFILE%`); this sets
 `$win` (its `/mnt/c/...` path) and `$data` (chezmoi's Windows `homeDir`) for
 the commands below, so run them in the same terminal:
