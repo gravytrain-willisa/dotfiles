@@ -52,6 +52,23 @@ for id in $ids; do
   grep -F "'$id'" "$tmp/0028-windows-cli-tools.ps1" >/dev/null || fail "0028 does not install $id"
   grep -F -- "--id $id -e" "$tmp/0015.sh" >/dev/null || fail "0015 does not install $id"
 done
+# 0015 treats winget's "already installed" (43 through WSL) as success, and
+# still fails on any other winget error.
+mkdir -p "$tmp/stub-bin"
+printf '#!/bin/sh\nexit "$STUB_WINGET_STATUS"\n' > "$tmp/stub-bin/winget.exe"
+chmod +x "$tmp/stub-bin/winget.exe"
+for case_status in 0:0 43:0 1:1; do
+  winget_status="${case_status%%:*}"
+  want="${case_status##*:}"
+  got=0
+  env -i HOME="$tmp" PATH="$tmp/stub-bin:/usr/bin:/bin" STUB_WINGET_STATUS="$winget_status" \
+    bash "$tmp/0015.sh" >/dev/null 2>&1 || got=$?
+  if [ "$want" = 0 ]; then
+    test "$got" = 0 || fail "0015 failed ($got) when winget exited $winget_status"
+  else
+    test "$got" != 0 || fail "0015 succeeded when winget exited $winget_status"
+  fi
+done
 loop="$(grep -F 'for id in Starship.Starship' "$tmp/zshrc")" || fail 'update-all winget loop not found'
 for id in $ids; do
   case "$loop" in *" $id"*) ;; *) fail "update-all does not upgrade $id" ;; esac

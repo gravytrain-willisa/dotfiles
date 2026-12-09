@@ -41,7 +41,8 @@ windows:
 # read by run_once_0015-install-aws-vault.sh.tmpl (WSL, through interop),
 # run_onchange_0028-windows-cli-tools.ps1.tmpl (native Windows) and the
 # WSL-only winget upgrade loop in update-all (dot_zshrc.tmpl). `exe` is the
-# command whose presence means "already installed".
+# command whose presence means "already installed" (the file name exactly as
+# installed: the SAM CLI ships sam.cmd, not an .exe).
 winget:
   aws_packages:
     - id: ByteNess.AWSVault
@@ -51,7 +52,7 @@ winget:
       exe: aws.exe
       name: AWS CLI
     - id: Amazon.SAM-CLI
-      exe: sam.exe
+      exe: sam.cmd
       name: AWS SAM CLI
     - id: AgileBits.1Password.CLI
       exe: op.exe

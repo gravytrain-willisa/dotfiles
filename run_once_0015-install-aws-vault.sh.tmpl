@@ -25,7 +25,7 @@
 # WSL's filesystem or the Linuxbrew-installed `aws`. So the Windows build of
 # the AWS CLI needs installing too, purely so aws-vault.exe's child process
 # has something to find. The AWS SAM CLI gets the same treatment (Homebrew's
-# aws-sam-cli covers WSL itself) so `sam.exe` is on the Windows side too.
+# aws-sam-cli covers WSL itself) so `sam.cmd` is on the Windows side too.
 set -euo pipefail
 
 {{ template "brew-shellenv.sh.tmpl" . }}
@@ -49,8 +49,14 @@ fi
 if command -v winget.exe >/dev/null 2>&1; then
 {{- range .winget.aws_packages }}
   if ! command -v {{ .exe }} >/dev/null 2>&1; then
+    status=0
     winget.exe install --id {{ .id }} -e --silent \
-      --accept-package-agreements --accept-source-agreements
+      --accept-package-agreements --accept-source-agreements || status=$?
+    # 43 is winget's "already installed" (0x8A15002B; WSL keeps only the low
+    # byte): installed on Windows after this WSL session's PATH was set.
+    if [ "$status" -ne 0 ] && [ "$status" -ne 43 ]; then
+      exit "$status"
+    fi
     echo "{{ .name }} installed via winget — if '{{ .exe }}' isn't found in a" >&2
     echo "new shell, restart WSL (run 'wsl --shutdown' from Windows, then" >&2
     echo "reopen) to pick up the updated Windows PATH." >&2
