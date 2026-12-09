@@ -9,8 +9,9 @@ param([switch]$DryRun, [switch]$SkipChezmoiUpdate)
 # 1. chezmoi update (pull + apply), then re-launch this script, freshly
 #    applied, with -SkipChezmoiUpdate, so the steps below use the new
 #    manifests (the zsh version's closing `exec zsh`, moved up front).
-#    Where Smart App Control blocks chezmoi.exe, this step is skipped with
-#    a warning (see README, "Native Windows Git").
+#    Where Smart App Control blocks chezmoi.exe, WSL's chezmoi does it
+#    instead (Invoke-ChezmoiUpdateViaWsl); without WSL the step is skipped
+#    with a warning (see README, "Native Windows Git").
 # 2. winget upgrade, scoped to the IDs this repo installs
 #    (winget.aws_packages plus nvm-windows 2.x), never `--all`.
 # 3. Node: the newest patch of each nvm-versions.txt line, with its
@@ -66,6 +67,125 @@ function Find-Tool {
     return $null
 }
 
+# Smart App Control (or another Application Control policy) refuses the
+# unsigned chezmoi.exe outright: running it throws ApplicationFailedException
+# with this message. `chezmoi --version` is read-only, so the check also runs
+# under -DryRun. Tests force the answer with DOTFILES_TEST_CHEZMOI_BLOCKED
+# set to 1 (blocked) or 0 (not blocked).
+function Test-ChezmoiBlocked {
+    param([string]$Chezmoi)
+
+    if ($env:DOTFILES_TEST_CHEZMOI_BLOCKED -eq '1') {
+        return $true
+    }
+    if ($env:DOTFILES_TEST_CHEZMOI_BLOCKED -eq '0') {
+        return $false
+    }
+    if (-not (Get-Command $Chezmoi -CommandType Application -ErrorAction SilentlyContinue)) {
+        return $false
+    }
+    try {
+        & $Chezmoi --version | Out-Null
+    }
+    catch [System.Management.Automation.ApplicationFailedException] {
+        return ($_.Exception.Message -like '*Application Control policy*')
+    }
+    return $false
+}
+
+# `chezmoi update` for a machine where chezmoi.exe is blocked, done by the
+# default WSL distribution's (unblocked, Linux) chezmoi: Windows Git pulls the
+# Windows source (as chezmoi update's own git step would, with the SSH setup
+# that repo uses), then WSL's chezmoi applies it to this Windows home with
+# the os/homeDir a native chezmoi would have. ~\.config\chezmoi\chezmoi-wsl.toml
+# makes it run the .ps1 scripts (0027-0030) through Windows PowerShell, so
+# run_after/run_onchange behave as usual; its own state file keeps that
+# tracking apart from WSL's own chezmoi (the first run re-runs the scripts,
+# all of which are idempotent). Values reach WSL through WSLENV, not
+# arguments: Windows PowerShell 5.1 mangles double quotes in native
+# arguments, so the bash command below contains none (set -f; IFS= keeps the
+# unquoted expansions whole). Sets $script:chezmoiViaWsl once it has run
+# (a function's return value would also swallow chezmoi's console output).
+function Invoke-ChezmoiUpdateViaWsl {
+    $wsl = Get-Command wsl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $wsl) {
+        Write-Warning 'wsl.exe not found.'
+        return
+    }
+    $winHome = $homePath.Replace('/', '\')
+    $source = Join-Path $winHome '.local\share\chezmoi'
+    if (-not (Test-Path -LiteralPath (Join-Path $source '.git'))) {
+        Write-Warning "No chezmoi source clone at $source."
+        return
+    }
+    & $wsl.Source -e bash -lc 'command -v chezmoi' | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning 'chezmoi was not found in the default WSL distribution.'
+        return
+    }
+
+    $git = Find-Tool 'git.exe'
+    if (-not $git) {
+        throw 'Windows Git was not found on PATH.'
+    }
+    Write-Output 'chezmoi.exe is blocked by Smart App Control - updating through WSL instead.'
+    Invoke-Native $git @('-C', $source, 'pull', '--autostash', '--rebase')
+
+    $configDir = Join-Path $winHome '.config\chezmoi'
+    $config = Join-Path $configDir 'chezmoi-wsl.toml'
+    Initialize-Directory $configDir
+    $configText = @(
+        '# Written by update-all.ps1 (dot_config/dotfiles/update-all.ps1.tmpl) for',
+        '# the WSL chezmoi that applies this Windows home when chezmoi.exe is',
+        '# blocked. chezmoi appends the script path, which sh sees as $0.',
+        '[interpreters.ps1]',
+        '    command = "sh"',
+        '    args = ["-c", "exec powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"$(wslpath -w \"$0\")\""]'
+    ) -join "`n"
+    if ($DryRun) {
+        Write-Output "DRYRUN: write $config"
+    }
+    else {
+        [IO.File]::WriteAllText($config, $configText + "`n", (New-Object Text.UTF8Encoding $false))
+    }
+
+    $saved = @{}
+    $vars = [ordered]@{
+        DOTFILES_CHEZMOI_SOURCE = $source
+        DOTFILES_CHEZMOI_DEST   = $winHome
+        DOTFILES_CHEZMOI_CONFIG = $config
+        DOTFILES_CHEZMOI_STATE  = (Join-Path $configDir 'chezmoistate-wsl.boltdb')
+        DOTFILES_CHEZMOI_DATA   = '{"chezmoi":{"os":"windows","homeDir":"' + $homePath.Replace('\', '/') + '"}}'
+        # The scripts are written here, so powershell.exe can read them.
+        DOTFILES_CHEZMOI_TMPDIR = (Get-Item -LiteralPath $env:TEMP).FullName
+        # dot_gitconfig.tmpl reads WINDIR; Windows names it windir.
+        DOTFILES_CHEZMOI_WINDIR = $env:windir
+    }
+    $wslEnv = 'DOTFILES_CHEZMOI_SOURCE/p:DOTFILES_CHEZMOI_DEST/p:DOTFILES_CHEZMOI_CONFIG/p:DOTFILES_CHEZMOI_STATE/p:DOTFILES_CHEZMOI_DATA:DOTFILES_CHEZMOI_TMPDIR/p:DOTFILES_CHEZMOI_WINDIR'
+    foreach ($name in @($vars.Keys) + 'WSLENV') {
+        $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+    }
+    try {
+        foreach ($name in $vars.Keys) {
+            Set-Item -Path "env:$name" -Value $vars[$name]
+        }
+        $env:WSLENV = if ($saved['WSLENV']) { "$wslEnv`:$($saved['WSLENV'])" } else { $wslEnv }
+        $command = 'set -f; IFS=; TMPDIR=$DOTFILES_CHEZMOI_TMPDIR WINDIR=$DOTFILES_CHEZMOI_WINDIR exec chezmoi --source=$DOTFILES_CHEZMOI_SOURCE --destination=$DOTFILES_CHEZMOI_DEST --config=$DOTFILES_CHEZMOI_CONFIG --persistent-state=$DOTFILES_CHEZMOI_STATE --override-data $DOTFILES_CHEZMOI_DATA apply'
+        Invoke-Native $wsl.Source @('-e', 'bash', '-lc', $command)
+    }
+    finally {
+        foreach ($name in $saved.Keys) {
+            if ($null -eq $saved[$name]) {
+                Remove-Item -Path "env:$name" -ErrorAction SilentlyContinue
+            }
+            else {
+                Set-Item -Path "env:$name" -Value $saved[$name]
+            }
+        }
+    }
+    $script:chezmoiViaWsl = $true
+}
+
 Update-SessionPath
 
 if (-not $SkipChezmoiUpdate) {
@@ -75,18 +195,16 @@ if (-not $SkipChezmoiUpdate) {
         if (-not $chezmoi) {
             throw 'chezmoi.exe was not found on PATH.'
         }
-        try {
+        if (-not (Test-ChezmoiBlocked $chezmoi)) {
             Invoke-Native $chezmoi @('update')
+            return
         }
-        catch [System.Management.Automation.ApplicationFailedException] {
-            # Smart App Control (or another Application Control policy)
-            # refuses the unsigned chezmoi.exe outright. Expected on such a
-            # machine, where this script was installed from WSL (README,
-            # "Native Windows Git"), so not counted as a failure.
-            if ($_.Exception.Message -notlike '*Application Control policy*') {
-                throw
-            }
-            Write-Warning 'chezmoi.exe is blocked by Smart App Control - skipping chezmoi update. To pick up dotfiles changes, re-install update-all from WSL (README, "Native Windows Git").'
+        $script:chezmoiViaWsl = $false
+        Invoke-ChezmoiUpdateViaWsl
+        if (-not $script:chezmoiViaWsl) {
+            # Expected on a Smart App Control machine without a usable WSL,
+            # where this script was installed by hand, so not a failure.
+            Write-Warning 'chezmoi.exe is blocked by Smart App Control and WSL cannot stand in - skipping chezmoi update. To pick up dotfiles changes, re-install update-all from WSL (README, "Native Windows Git").'
         }
     }
     if ($script:failures.Count -gt 0) {
