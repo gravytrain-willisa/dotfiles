@@ -320,6 +320,27 @@ winget install --id Git.Git --exact
 winget install --id twpayne.chezmoi --exact
 ```
 
+> **Smart App Control blocks chezmoi.** The winget `chezmoi.exe` is unsigned,
+> so on a machine where Smart App Control is on (**Windows Security > App &
+> browser control > Smart App Control**) running it fails with "An Application
+> Control policy has blocked this file", and Windows offers no per-app
+> exception. Native Windows mode only works where Smart App Control is off (or
+> an IT policy allows chezmoi). Unsigned PowerShell scripts aren't affected,
+> so step 6 can still be run on such a machine by rendering its scripts from
+> WSL (shown after this note) and running each in order with
+> `powershell -NoProfile -ExecutionPolicy Bypass -File <script>` (add
+> `-DryRun` to preview); the Git configuration (steps 2-5) can't. Check the
+> state with
+> `(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy').VerifiedAndReputablePolicyState`
+> (`0` off, `1` on, `2` evaluation).
+
+Rendering step 6's scripts from a WSL checkout of this repo (replace the home
+folder with your own):
+
+```bash
+out=/mnt/c/Users/Public/dotfiles-native-test; mkdir -p "$out"; for s in 0028-windows-cli-tools 0029-windows-node 0030-windows-python; do chezmoi --source="$PWD" --override-data '{"chezmoi":{"os":"windows","homeDir":"C:/Users/<you>"}}' execute-template < "run_onchange_after_$s.ps1.tmpl" > "$out/$s.ps1"; done
+```
+
 Open a new PowerShell window. Git for Windows must be 2.46.0 or newer.
 Windows OpenSSH must be 8.2 or newer with `ssh-keygen -Y` support for SSH
 signing. Set `$chezmoi` to the installed executable so the commands below also
@@ -606,6 +627,14 @@ aws --version; aws-vault --version; sam --version; op --version
 nvm list; node -v; claude --version
 pyenv versions; python -m pip show pipx
 ```
+
+The first time each global command (`claude`, `codex`, `snyk`, ...) runs after
+its files change (on install, or when Claude Code updates itself), nvm-windows
+2.x's "NVM Firewall" asks `Untrusted module '<name>' changed after running. Do
+you trust this module? [y/N]`. Answer `y` once per command. A script, scheduled
+task or IDE that runs one of them non-interactively can stop at that prompt, so
+run each one by hand first. `nvm doctor` checks the whole nvm setup (PATH
+order, shims, versions).
 
 Native mode has no `update-all`. Upgrade with
 `winget upgrade --id <id> -e` for each package above and
