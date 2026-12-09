@@ -338,19 +338,18 @@ function Install-NodeGlobals {
 }
 
 # Makes $Version nvm-windows' default unless it already is. 2.x switches
-# through shims, so this needs no elevation.
+# through shims, so this needs no elevation. The read-only `nvm default`
+# query runs under -DryRun too, so a dry run only reports a real change.
 function Set-NvmDefault {
     param([string]$Nvm, [string]$Version)
 
-    $current = ''
-    if (-not $DryRun) {
-        try {
-            $current = [string]((& $Nvm default --json | Out-String) | ConvertFrom-Json).default
-        }
-        catch {
-            # No default yet, or output that isn't JSON: just set it.
-            $current = ''
-        }
+    try {
+        $current = [string]((& $Nvm default --json | Out-String) | ConvertFrom-Json).default
+    }
+    catch {
+        # No default yet, no nvm.exe (a dry run before install), or output
+        # that isn't JSON: just set it.
+        $current = ''
     }
     if ($current.TrimStart('v') -ne $Version) {
         Write-Output "Setting Node $Version as the nvm-windows default."
