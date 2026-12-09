@@ -1,0 +1,81 @@
+#!/bin/bash
+# Installs the desktop (GUI) apps listed under desktop_apps in
+# .chezmoidata/dotfiles.yaml: on macOS from each entry's `cask` (Homebrew
+# casks), on WSL from its `winget` ID (winget.exe through interop, so they
+# land on the Windows side, like run_once_0015). Plain Linux has no
+# equivalent and does nothing. Native Windows mode does the same from
+# run_onchange_after_0032-windows-desktop-apps.ps1.tmpl.
+#
+# Re-runs whenever that list changes (the rendered calls below are this
+# script's content). Apps already present are skipped however they were
+# installed, so nothing is reinstalled or downgraded. Upgrades: on macOS
+# these apps update themselves (`brew upgrade` leaves self-updating casks
+# alone); on WSL update-all's winget loop covers the winget IDs.
+set -euo pipefail
+
+{{- if eq .chezmoi.os "darwin" }}
+
+{{ template "brew-shellenv.sh.tmpl" . }}
+
+# --adopt takes over a copy already in /Applications (installed by hand)
+# instead of failing on it. Failures only warn, unlike brew-packages.txt's
+# retry-on-next-apply: the usual cause is a hand-installed app whose version
+# differs from the cask's, which no retry fixes, and it would then fail
+# every apply.
+install_cask() {
+  if brew list --cask "$1" >/dev/null 2>&1; then
+    return 0
+  fi
+  if ! brew install --cask --adopt "$1"; then
+    echo "brew install --cask $1 failed — if $2 is already installed by hand," >&2
+    echo "it stays as it is (it updates itself); to hand it to Homebrew, quit" >&2
+    echo "and delete it from /Applications, then run 'chezmoi apply' again." >&2
+  fi
+}
+{{ range .desktop_apps }}
+{{- if and (hasKey . "cask") .cask }}
+install_cask {{ .cask | squote }} {{ .name | squote }}
+{{- end }}
+{{- end }}
+
+{{- else if and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower)) }}
+
+if ! command -v winget.exe >/dev/null 2>&1; then
+  echo "winget.exe not found on PATH — install these desktop apps manually on the Windows side:" >&2
+{{- range .desktop_apps }}
+{{- if and (hasKey . "winget") .winget }}
+  echo "  winget install --id {{ .winget }} -e" >&2
+{{- end }}
+{{- end }}
+  exit 0
+fi
+
+# One failed app doesn't stop the rest, but the script exits 1 at the end so
+# chezmoi retries it on the next apply (apps installed by then are skipped).
+failures=0
+install_winget() {
+  # `winget list` also finds apps installed by hand or by another installer.
+  if winget.exe list --id "$1" -e --accept-source-agreements >/dev/null 2>&1; then
+    return 0
+  fi
+  local status=0
+  winget.exe install --id "$1" -e --silent \
+    --accept-package-agreements --accept-source-agreements || status=$?
+  # 43 is winget's "already installed" (0x8A15002B; WSL keeps only the low byte).
+  if [ "$status" -ne 0 ] && [ "$status" -ne 43 ]; then
+    echo "winget install --id $1 ($2) failed (exit $status) — continuing with the rest" >&2
+    failures=$((failures + 1))
+  fi
+}
+{{ range .desktop_apps }}
+{{- if and (hasKey . "winget") .winget }}
+install_winget {{ .winget | squote }} {{ .name | squote }}
+{{- end }}
+{{- end }}
+
+if [ "$failures" -gt 0 ]; then
+  echo "$failures desktop app(s) failed to install (one may just need a Windows restart to finish) — chezmoi will retry this script on the next apply" >&2
+  exit 1
+fi
+
+{{- end }}
