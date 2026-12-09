@@ -334,24 +334,30 @@ winget install --id twpayne.chezmoi --exact
 > `(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy').VerifiedAndReputablePolicyState`
 > (`0` off, `1` on, `2` evaluation).
 
-Rendering step 6's scripts from a WSL checkout of this repo (replace the home
-folder with your own):
+Rendering step 6's scripts from a WSL checkout of this repo. First look up
+your Windows home folder (asks `cmd.exe` for `%USERPROFILE%`); this sets
+`$win` (its `/mnt/c/...` path) and `$data` (chezmoi's Windows `homeDir`) for
+the commands below, so run them in the same terminal:
 
 ```bash
-out=/mnt/c/Users/Public/dotfiles-native-test; mkdir -p "$out"; for s in 0028-windows-cli-tools 0029-windows-node 0030-windows-python; do chezmoi --source="$PWD" --override-data '{"chezmoi":{"os":"windows","homeDir":"C:/Users/<you>"}}' execute-template < "run_onchange_after_$s.ps1.tmpl" > "$out/$s.ps1"; done
+win="$(wslpath -u "$(cd /mnt/c && cmd.exe /c 'echo %USERPROFILE%' | tr -d '\r')")"; data="{\"chezmoi\":{\"os\":\"windows\",\"homeDir\":\"$(wslpath -m "$win")\"}}"; echo "$win"
+```
+
+```bash
+out=/mnt/c/Users/Public/dotfiles-native-test; mkdir -p "$out"; for s in 0028-windows-cli-tools 0029-windows-node 0030-windows-python; do chezmoi --source="$PWD" --override-data "$data" execute-template < "run_onchange_after_$s.ps1.tmpl" > "$out/$s.ps1"; done
 ```
 
 `update-all` (end of step 6) can be installed the same way: render it into
-place and copy its launcher (same home folder as above), then run `0028` as
-above, which puts `~\.local\bin` on your user `PATH`:
+place and copy its launcher, then run `0028` as above, which puts
+`~\.local\bin` on your user `PATH`:
 
 ```bash
-win=/mnt/c/Users/<you>; mkdir -p "$win/.config/dotfiles" "$win/.local/bin"; chezmoi --source="$PWD" --override-data '{"chezmoi":{"os":"windows","homeDir":"C:/Users/<you>"}}' execute-template < dot_config/dotfiles/update-all.ps1.tmpl > "$win/.config/dotfiles/update-all.ps1"; cp dot_local/bin/update-all.cmd "$win/.local/bin/"
+mkdir -p "$win/.config/dotfiles" "$win/.local/bin"; chezmoi --source="$PWD" --override-data "$data" execute-template < dot_config/dotfiles/update-all.ps1.tmpl > "$win/.config/dotfiles/update-all.ps1"; cp dot_local/bin/update-all.cmd "$win/.local/bin/"
 ```
 
 Its `chezmoi update` step is then skipped with a warning (not counted as a
 failure) and the rest runs as usual. It can't update its own copy, so re-run
-this after pulling changes to the repo in WSL.
+this (after the lookup above) whenever you pull changes to the repo in WSL.
 
 Open a new PowerShell window. Git for Windows must be 2.46.0 or newer.
 Windows OpenSSH must be 8.2 or newer with `ssh-keygen -Y` support for SSH
