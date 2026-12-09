@@ -617,9 +617,12 @@ To test from a clean slate, or to replace a legacy nvm-windows **1.x** install
 or `python` first.
 
 nvm-windows 2.x (what this setup installs; Apps list: "NVM for Windows").
-Uninstall each Node version first, which also removes its "Node.js ... via
-nvm-windows" Apps entry, then nvm itself. Versions under `windows.tools_root`
-are not removed by the uninstaller, hence the last line:
+Uninstall each Node version **before** nvm itself, while `nvm.exe` still
+exists; that also removes each version's "Node.js ... via nvm-windows" Apps
+entry. The uninstaller leaves its `.shim` and `.verify` folders behind,
+locked so your account can read them but not delete them; you own them, so
+grant yourself full control (no admin needed) and delete them. Versions under
+`windows.tools_root` aren't removed by the uninstaller either:
 
 ```powershell
 $toolsRoot = 'C:\dev-tools'   # windows.tools_root in .chezmoidata/dotfiles.yaml
@@ -627,7 +630,14 @@ $nvm2 = Join-Path $env:LOCALAPPDATA 'Author Software\nvm'   # or Program Files\A
 & "$nvm2\nvm.exe" list
 & "$nvm2\nvm.exe" uninstall 24.19.0   # repeat for each version listed
 winget uninstall --id AuthorSoftware.NVMWindows -e   # or run "$nvm2\unins000.exe"
-foreach ($p in $nvm2, "$toolsRoot\nodejs") { if (Test-Path $p) { Remove-Item -Recurse -Force $p } }
+if (Test-Path $nvm2) {
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    icacls $nvm2 /grant "*$($sid):F" /T /C | Out-Null   # full control on each item, by SID
+    Remove-Item -Recurse -Force $nvm2
+}
+$parent = Split-Path $nvm2   # the "Author Software" folder, removed only if now empty
+if ((Test-Path $parent) -and -not (Get-ChildItem -Force $parent)) { Remove-Item $parent }
+if (Test-Path "$toolsRoot\nodejs") { Remove-Item -Recurse -Force "$toolsRoot\nodejs" }
 ```
 
 Legacy nvm-windows 1.x (winget `CoreyButler.NVMforWindows`, sets `NVM_HOME`):
