@@ -546,7 +546,7 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       look at a *separate* `%USERPROFILE%\.aws\config` (not WSL's
       `~/.aws/config`) never actually comes up in practice. The AWS SAM
       CLI is handled the same way (`winget install --id Amazon.SAM-CLI
-      -e`, giving `sam.exe`) alongside the Homebrew `aws-sam-cli` used
+      -e`, giving `sam.cmd`) alongside the Homebrew `aws-sam-cli` used
       inside WSL, and is upgraded by `update-all` too.
 
     **`op-desktop` needs three env vars on every platform, not just WSL** —
