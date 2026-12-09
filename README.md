@@ -329,7 +329,10 @@ winget install --id twpayne.chezmoi --exact
 > so step 6 can still be run on such a machine by rendering its scripts from
 > WSL (shown after this note) and running each in order with
 > `powershell -NoProfile -ExecutionPolicy Bypass -File <script>` (add
-> `-DryRun` to preview); the Git configuration (steps 2-5) can't. Check the
+> `-DryRun` to preview); the Git configuration (steps 2-5) can't by hand.
+> Once `update-all` is installed (below), it works around the block itself:
+> it notices that `chezmoi.exe` is blocked and has WSL's chezmoi apply this
+> repo to your Windows home instead, Git configuration included. Check the
 > state with
 > `(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy').VerifiedAndReputablePolicyState`
 > (`0` off, `1` on, `2` evaluation).
@@ -358,9 +361,20 @@ place and copy its launcher, then run `0028` as above, which puts
 mkdir -p "$win/.config/dotfiles" "$win/.local/bin"; chezmoi --source="$PWD" --override-data "$data" execute-template < dot_config/dotfiles/update-all.ps1.tmpl > "$win/.config/dotfiles/update-all.ps1"; cp dot_local/bin/update-all.cmd "$win/.local/bin/"
 ```
 
-Its `chezmoi update` step is then skipped with a warning (not counted as a
-failure) and the rest runs as usual. It can't update its own copy, so re-run
-this (after the lookup above) whenever you pull changes to the repo in WSL.
+That's only needed once. From then on, when `chezmoi.exe` is blocked,
+`update-all`'s `chezmoi update` step uses your default WSL distribution's
+chezmoi instead: Windows Git pulls `~\.local\share\chezmoi` (the Windows
+clone of this repo), then WSL's chezmoi applies it to your Windows home as a
+native `chezmoi update` would, running the `0027`-`0030` scripts through
+Windows PowerShell. That includes updating `update-all` itself. It keeps its
+own settings and state in `~\.config\chezmoi\chezmoi-wsl.toml` and
+`chezmoistate-wsl.boltdb`, so the first such run re-runs `0027`-`0030` once.
+It needs the Windows clone (as `chezmoi init` creates) and chezmoi in the
+default WSL distribution; without them the step is skipped with a warning
+(not counted as a failure) and you re-run the commands above after pulling
+changes instead. Smart App Control's verdict on `chezmoi.exe` can change (for
+example after a chezmoi upgrade), so `update-all` checks it on every run and
+uses `chezmoi.exe` whenever it's allowed.
 
 Open a new PowerShell window. Git for Windows must be 2.46.0 or newer.
 Windows OpenSSH must be 8.2 or newer with `ssh-keygen -Y` support for SSH
@@ -662,7 +676,8 @@ order, shims, versions).
 To update everything later, run `update-all` in PowerShell or cmd
 (`~\.local\bin\update-all.cmd`, which `0028` puts on your user `PATH`; it
 starts `~\.config\dotfiles\update-all.ps1` with `-ExecutionPolicy Bypass`).
-Like the zsh version, it runs `chezmoi update`, then `winget upgrade` for each
+Like the zsh version, it runs `chezmoi update` (through WSL's chezmoi if
+Smart App Control blocks `chezmoi.exe`; see the note under step 1), then `winget upgrade` for each
 package above (only those IDs, never `--all`), installs the newest patch of
 each Node version in `nvm-versions.txt` with its globals and makes the
 `default` one nvm's default, applies minor/patch npm-global updates with

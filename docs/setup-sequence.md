@@ -1755,10 +1755,25 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     failed. The Node helpers it shares with `0029` (version resolution,
     constraint matching, global installs, setting the default) live in
     `windows-provision.ps1.tmpl`, and it takes `-DryRun` like the scripts.
-    Where Smart App Control blocks the unsigned `chezmoi.exe`, the
-    `chezmoi update` step is skipped with a warning rather than counted as a
-    failure; such a machine installs `update-all` by rendering it from WSL
-    (README, "Native Windows Git").
+    Where Smart App Control blocks the unsigned `chezmoi.exe` (detected by
+    running `chezmoi --version` and catching its "Application Control policy"
+    error, on every run, since that verdict can change), the
+    `chezmoi update` step is done through WSL instead: Windows Git pulls
+    `~\.local\share\chezmoi` with `--autostash --rebase` (what `chezmoi
+    update` runs), then the default WSL distribution's chezmoi applies it to
+    the Windows home with `chezmoi.os`/`homeDir` overridden to what a native
+    chezmoi would see and `WINDIR` passed in for `dot_gitconfig.tmpl`. Its
+    config, `~\.config\chezmoi\chezmoi-wsl.toml`, sets the `.ps1`
+    interpreter to `sh -c` running `powershell.exe -File "$(wslpath -w
+    "$0")"`, so chezmoi runs `0027`-`0030` through Windows PowerShell with its
+    usual `run_after`/`run_onchange` tracking, kept in its own
+    `chezmoistate-wsl.boltdb` (target paths there are `/mnt/c/...`). Values
+    reach WSL through `WSLENV` rather than arguments, because Windows
+    PowerShell 5.1 mangles double quotes in native arguments. Without WSL,
+    chezmoi in it, or the Windows clone, the step is skipped with a warning
+    rather than counted as a failure; such a machine installs `update-all`
+    by rendering it from WSL (README, "Native Windows Git"), which is needed
+    once either way.
 
 30. **Non-interactive shells (`~/.zshenv`, `env.sh`, `~/.bash_env`)** —
     `~/.zshrc` is read only by interactive zsh, so an agent, `zsh script`,

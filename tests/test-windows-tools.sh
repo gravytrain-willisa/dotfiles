@@ -60,6 +60,26 @@ for file in .local/bin/op .config/dotfiles/nvm-versions.txt; do
 done
 grep -F "'.local\bin'" "$tmp/0028-windows-cli-tools.ps1" >/dev/null || fail '0028 does not put ~\.local\bin on PATH'
 
+# The WSL fallback update-all uses when Smart App Control blocks chezmoi.exe:
+# Linux chezmoi applying this source to a Windows home. With os/homeDir
+# overridden and WINDIR passed, it must plan exactly the Windows targets and
+# scripts (nothing Unix-only) and render .gitconfig as native chezmoi would.
+fallback_out="$(WINDIR='C:\WINDOWS' chezmoi --source="$root" --destination="$tmp/dest-fallback" \
+  --config="$tmp/no-config.toml" --persistent-state="$tmp/fallback-state.boltdb" \
+  --override-data '{"chezmoi":{"os":"windows","homeDir":"C:/Users/Windows Tools Test"}}' diff --no-pager)"
+for target in .gitconfig .config/git/windows-refresh.ps1 .config/dotfiles/update-all.ps1 .local/bin/update-all.cmd \
+  0027-windows-git.ps1 0028-windows-cli-tools.ps1 0029-windows-node.ps1 0030-windows-python.ps1; do
+  printf '%s\n' "$fallback_out" | grep -Fx "+++ b/$target" >/dev/null || fail "WSL fallback does not apply $target"
+done
+if printf '%s\n' "$fallback_out" | grep -E '^\+\+\+ b/\.(zshrc|zshenv|bash_env|aws|ssh)' >/dev/null; then
+  fail "WSL fallback would write Unix-only files: $fallback_out"
+fi
+printf '%s\n' "$fallback_out" | grep -F 'sshCommand = "\"C:/WINDOWS/System32/OpenSSH/ssh.exe\"' >/dev/null ||
+  fail 'WSL fallback did not render .gitconfig with WINDIR'
+for needle in '[interpreters.ps1]' 'DOTFILES_CHEZMOI_TMPDIR/p:DOTFILES_CHEZMOI_WINDIR' "--persistent-state=\$DOTFILES_CHEZMOI_STATE"; do
+  grep -F -- "$needle" "$tmp/update-all.ps1" >/dev/null || fail "update-all WSL fallback is missing $needle"
+done
+
 chezmoi --source="$root" --override-data "$wsl_override" execute-template \
   < "$root/run_once_0015-install-aws-vault.sh.tmpl" > "$tmp/0015.sh"
 chezmoi --source="$root" --override-data "$wsl_override" execute-template \
@@ -162,10 +182,13 @@ mkdir -p "$tmp/empty" "$tmp/localappdata-nvm2/Author Software/nvm" "$tmp/nvm1-ho
 : > "$tmp/localappdata-nvm2/Author Software/nvm/nvm.exe"
 : > "$tmp/nvm1-home/nvm.exe"
 # run_dry_in <LOCALAPPDATA dir> <NVM_HOME (Windows path)> <script> [script args...]
+# chezmoi_blocked=1 makes update-all treat chezmoi.exe as blocked by Smart App
+# Control; the default 0 skips the real check, so this machine doesn't matter.
 run_dry_in() {
   DOTFILES_NODE_INDEX_FILE="$(native_path "$tmp/index.json")" NVM_HOME="$2" \
     LOCALAPPDATA="$(native_path "$1")" ProgramFiles="$(native_path "$tmp/empty")" \
-    WSLENV="DOTFILES_NODE_INDEX_FILE:NVM_HOME:LOCALAPPDATA:ProgramFiles${WSLENV:+:$WSLENV}" \
+    DOTFILES_TEST_CHEZMOI_BLOCKED="${chezmoi_blocked:-0}" \
+    WSLENV="DOTFILES_NODE_INDEX_FILE:NVM_HOME:LOCALAPPDATA:ProgramFiles:DOTFILES_TEST_CHEZMOI_BLOCKED${WSLENV:+:$WSLENV}" \
     "$power_shell" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$(native_path "$3")" -DryRun "${@:4}" 2>&1 | tr -d '\r'
 }
 run_dry() {
@@ -253,5 +276,40 @@ expect "$update_out" 'DRYRUN: D:\Tools Test\pyenv\pyenv-win\bin\pyenv.bat update
 # Full run: chezmoi update first, then the relaunched copy does the rest.
 full_out="$(run_dry_in "$tmp/localappdata-nvm2" 'C:\nvm-test-missing' "$tmp/update-all.ps1")"
 case "$full_out" in *'chezmoi.exe update'*'winget.exe upgrade --id AuthorSoftware.NVMWindows'*) ;; *) fail "update-all did not chezmoi update then relaunch: $full_out" ;; esac
+# chezmoi.exe blocked: Windows Git pulls the source and WSL's chezmoi applies
+# it (when this machine's default WSL distribution has chezmoi, as it does
+# wherever this test runs from WSL), then the relaunch as before.
+# Rendered for a home that has a source clone, which the fallback requires.
+mkdir -p "$tmp/fallback-home/.local/share/chezmoi/.git"
+fallback_home="$(native_path "$tmp/fallback-home" | tr '\\' /)"
+chezmoi --source="$root" --override-data "{\"chezmoi\":{\"os\":\"windows\",\"homeDir\":\"$fallback_home\"}}" execute-template \
+  < "$root/dot_config/dotfiles/update-all.ps1.tmpl" > "$tmp/update-all-fallback.ps1"
+blocked_out="$(chezmoi_blocked=1 run_dry_in "$tmp/localappdata-nvm2" 'C:\nvm-test-missing' "$tmp/update-all-fallback.ps1")"
+case "$blocked_out" in *'chezmoi.exe update'*) fail "update-all ran chezmoi.exe although it is blocked: $blocked_out" ;; esac
+case "$blocked_out" in *'updating through WSL instead'*) ;; *'chezmoi was not found in the default WSL distribution'*)
+  printf 'Default WSL distribution has no chezmoi; WSL fallback dry run not checked.\n' ;;
+  *) fail "update-all did not try the WSL fallback: $blocked_out" ;; esac
+case "$blocked_out" in *'updating through WSL instead'*)
+  case "$blocked_out" in *'\fallback-home\.local\share\chezmoi pull --autostash --rebase'*) ;; *) fail "WSL fallback did not pull the source: $blocked_out" ;; esac
+  case "$blocked_out" in *'wsl.exe -e bash -lc set -f; IFS=;'*'exec chezmoi'*' apply'*) ;; *) fail "WSL fallback did not plan the apply: $blocked_out" ;; esac
+  ;;
+esac
+case "$blocked_out" in *'winget.exe upgrade --id AuthorSoftware.NVMWindows'*) ;; *) fail "update-all did not relaunch after the WSL fallback: $blocked_out" ;; esac
+
+# The interpreter update-all configures runs a .ps1 through Windows
+# PowerShell from WSL's chezmoi, and run_onchange tracking holds: applied
+# twice, the script runs once.
+interp_args="$(sed -n "s/^ *'    args = \(.*\)'\$/\1/p" "$tmp/update-all.ps1")"
+test -n "$interp_args" || fail 'interpreter args not found in update-all.ps1'
+mkdir -p "$tmp/interp-src" "$tmp/interp-dest"
+printf '[interpreters.ps1]\n    command = "sh"\n    args = %s\n' "$interp_args" > "$tmp/interp.toml"
+printf 'Write-Output "ps1 ran"\n' > "$tmp/interp-src/run_onchange_after_0001-probe.ps1"
+interp_runs=0
+for _ in 1 2; do
+  interp_out="$(chezmoi --source="$tmp/interp-src" --destination="$tmp/interp-dest" --config="$tmp/interp.toml" \
+    --persistent-state="$tmp/interp-state.boltdb" apply 2>&1 | tr -d '\r')"
+  case "$interp_out" in *'ps1 ran'*) interp_runs=$((interp_runs + 1)) ;; esac
+done
+test "$interp_runs" = 1 || fail "interpreter ran the probe script $interp_runs times (want 1): $interp_out"
 
 printf 'Windows tools template and dry-run checks passed.\n'
