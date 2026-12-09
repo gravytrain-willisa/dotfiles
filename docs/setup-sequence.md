@@ -1688,12 +1688,22 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       `<root>\cache\npm`: Node versions plus their global `node_modules`
       run to hundreds of MB of small files, which shouldn't ride along in
       profile backups. Only the small `nvm.exe` install stays in the
-      profile. Globals go
+      profile. 2.x keeps its runtime data in the root's **parent** (so
+      `windows.tools_root` itself): a `.shim` folder holding `node`/`npm`/
+      `npx` and a shim per global command, reached through a `.nodejs`
+      junction that must be on `PATH`, plus `proxy.exe` and a `.verify`
+      folder owned by Administrators. Changing `root` doesn't touch `PATH`,
+      which still names the installer's `<nvm dir>\.nodejs`, a stale shim
+      folder holding only `node.exe`, so the script swaps that entry for
+      `<tools_root>\.nodejs`. Globals go
       in through each version's own `npm.cmd` with the same major-version
       constraint rules as item 9, rather than by switching versions with
       `nvm use` for each. Only the `default` version is made nvm's default
       (`nvm use version <v>`, through shims, so no elevation), and only
-      when `nvm default --json` shows something else. Corepack isn't enabled
+      when `nvm default --json` shows something else. nvm only creates a
+      global command's shim (`claude.exe`, ...) when the install goes through
+      its own npm proxy, which the per-version `npm.cmd` bypasses, so the
+      script then runs nvm's `utils\sync.exe reshim`. Corepack isn't enabled
       (item 8 does on Unix).
     - [`run_onchange_after_0030-windows-python.ps1.tmpl`](../run_onchange_after_0030-windows-python.ps1.tmpl)
       embeds `pyenv-versions.txt` and `pip-packages.txt`. pyenv-win has no

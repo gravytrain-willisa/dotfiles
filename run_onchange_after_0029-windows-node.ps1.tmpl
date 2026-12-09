@@ -53,6 +53,19 @@ if ($currentRoot.TrimEnd('\') -ne $nodeRoot) {
     Invoke-Native $nvm @('cfg', 'set', "root=$nodeRoot")
 }
 
+# nvm-windows 2.x keeps its runtime data in the root's parent folder (here
+# windows.tools_root): the .shim folder of node/npm/npx and global-command
+# shims, reached through a .nodejs junction it expects on PATH. Changing
+# root doesn't update PATH, which still names the installer's
+# <nvm dir>\.nodejs (a stale shim folder with only node.exe), so swap it.
+$nvmDir = Split-Path -Parent $nvm
+$shimLink = Join-Path (Split-Path -Parent $nodeRoot) '.nodejs'
+$installerLink = Join-Path $nvmDir '.nodejs'
+Add-UserPathEntries @($shimLink)
+if ($installerLink.TrimEnd('\') -ne $shimLink.TrimEnd('\')) {
+    Remove-UserPathEntries @($installerLink)
+}
+
 $npmCache = Join-Path $toolsRoot 'cache\npm'
 Initialize-Directory $npmCache
 Set-UserEnv 'npm_config_cache' $npmCache
@@ -144,6 +157,11 @@ foreach ($entry in $nvmVersions) {
         }
     }
 }
+
+# Global commands (claude, npx, ...) become callable through shims that
+# nvm only creates when installs go through its own npm proxy; the npm.cmd
+# calls above bypass it, so recreate them explicitly.
+Invoke-Native (Join-Path $nvmDir 'utils\sync.exe') @('reshim')
 
 if ($null -eq $defaultVersion) {
     Write-Warning 'No version in nvm-versions.txt is marked default; leaving the active nvm-windows version unchanged.'

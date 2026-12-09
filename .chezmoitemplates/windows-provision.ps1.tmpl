@@ -196,3 +196,31 @@ function Add-UserPathEntries {
         $key.Close()
     }
 }
+
+# Removes entries (compared expanded, case-insensitively, ignoring a trailing
+# backslash) from the User PATH, through the registry for the same reason as
+# Add-UserPathEntries. Call Set-UserEnv afterwards so the change is broadcast.
+function Remove-UserPathEntries {
+    param([string[]]$Entries)
+
+    $targets = @($Entries | ForEach-Object { $_.TrimEnd('\') })
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+    try {
+        $raw = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $existing = @($raw -split ';' | Where-Object { $_ })
+        $kept = @($existing | Where-Object { $targets -notcontains [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') })
+        if ($kept.Count -eq $existing.Count) {
+            return
+        }
+        $removed = @($existing | Where-Object { $kept -notcontains $_ })
+        if ($DryRun) {
+            Write-Output ('DRYRUN: remove from user PATH ' + ($removed -join ';'))
+            return
+        }
+        $key.SetValue('Path', ($kept -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)
+        Write-Output ('Removed from user PATH: ' + ($removed -join ';'))
+    }
+    finally {
+        $key.Close()
+    }
+}

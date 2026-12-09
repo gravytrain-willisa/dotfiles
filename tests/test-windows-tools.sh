@@ -138,6 +138,10 @@ expect "$node_out" 'DRYRUN: D:\Tools Test\nodejs\v12.22.11\npm.cmd install -g --
 expect "$node_out" 'DRYRUN: C:\nvm-dry-run\nvm.exe use version 26.3.1'
 expect "$node_out" 'DRYRUN: C:\nvm-dry-run\nvm.exe cfg set root=D:\Tools Test\nodejs'
 expect "$node_out" 'DRYRUN: set user env npm_config_cache=D:\Tools Test\cache\npm'
+# 2.x's shim folder follows root to its parent; PATH must name its .nodejs
+# junction there, and shims are recreated after the npm.cmd installs.
+expect "$node_out" 'DRYRUN: prepend to user PATH D:\Tools Test\.nodejs'
+expect "$node_out" 'DRYRUN: C:\nvm-dry-run\utils\sync.exe reshim'
 case "$node_out" in *"invalid version constraint '>=x'"*) ;; *) fail "invalid constraint was not reported: $node_out" ;; esac
 case "$node_out" in *'use version 24'*|*'use version 12'*) fail "only the default version may be activated: $node_out" ;; esac
 

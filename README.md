@@ -582,6 +582,11 @@ outside your user profile: they add up to a gigabyte or so of small files that
 shouldn't slow down profile backups. Change the location with
 `windows.tools_root` in `.chezmoidata/dotfiles.yaml`; it must be a folder you
 can create without admin, which Windows allows at `C:\` by default.
+nvm-windows also keeps its own runtime data in that folder (hidden `.shim`,
+`.nodejs`, `.verify` and similar, plus `proxy.exe`): `npm`, `npx`, `claude`
+and the other global commands run through shims in `C:\dev-tools\.shim`, so
+`0029` puts `C:\dev-tools\.nodejs` on your user `PATH` in place of the
+installer's `...\Author Software\nvm\.nodejs`.
 
 Expect UAC prompts from winget installers. nvm-windows 2.x switches versions
 through shims, so setting the default needs no elevation. If the first apply
@@ -641,7 +646,16 @@ if (Test-Path $nvm2) {
 }
 $parent = Split-Path $nvm2   # the "Author Software" folder, removed only if now empty
 if ((Test-Path $parent) -and -not (Get-ChildItem -Force $parent)) { Remove-Item $parent }
-if (Test-Path "$toolsRoot\nodejs") { Remove-Item -Recurse -Force "$toolsRoot\nodejs" }
+```
+
+nvm-windows' data in `$toolsRoot` (its Node versions plus the hidden `.shim`,
+`.nodejs`, `.verify` and similar folders and `proxy.exe`) goes with it. For a
+full clean slate, remove all of `$toolsRoot` at the end, after pyenv-win below;
+like before, its `.verify` folder is owned by Administrators, so run this from
+an **Administrator** PowerShell:
+
+```powershell
+Remove-Item -Recurse -Force 'C:\dev-tools'   # windows.tools_root
 ```
 
 Legacy nvm-windows 1.x (winget `CoreyButler.NVMforWindows`, `NVM_HOME` outside `Author Software\nvm`):
@@ -665,7 +679,7 @@ it prints what it removes:
 ```powershell
 $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
 $raw = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
-$pattern = '\\pyenv-win\\|\\Author Software\\nvm|\\nvm4w\\|%NVM_HOME%|%NVM_SYMLINK%|\\dev-tools\\nodejs'
+$pattern = '\\pyenv-win\\|\\Author Software\\nvm|\\nvm4w\\|%NVM_HOME%|%NVM_SYMLINK%|\\dev-tools\\\.?nodejs'
 $entries = $raw -split ';' | Where-Object { $_ }
 $entries | Where-Object { $_ -match $pattern } | ForEach-Object { "Removing from PATH: $_" }
 $key.SetValue('Path', (($entries | Where-Object { $_ -notmatch $pattern }) -join ';'), 'ExpandString')
