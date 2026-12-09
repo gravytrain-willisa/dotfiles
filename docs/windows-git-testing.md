@@ -251,11 +251,12 @@ git config --show-origin --get user.email
 The default email should match the `email` for `git.default_ssh_owner` in the
 YAML. Repository-local Git settings can override these identities.
 
-To verify a WSL repository from PowerShell, replace the path with one under a
-WSL distribution:
+To verify a WSL repository from PowerShell, replace `YOUR-REPOSITORY` with a
+repository under `~/projects` in WSL. The first line asks your default WSL
+distribution for that folder's `\\wsl.localhost\<distro>\home\<user>\...` path:
 
 ```powershell
-$wslRepo = '\\wsl.localhost\YOUR-DISTRO\home\YOUR-WSL-USER\YOUR-REPOSITORY'
+$wslRepo = (wsl.exe -e sh -c 'wslpath -w ~/projects/YOUR-REPOSITORY' | Out-String).Trim()   # your default distro and WSL user, filled in
 git -C $wslRepo status --short
 git -C $wslRepo config --show-origin --get core.eol
 git config --global --show-origin --get-all safe.directory

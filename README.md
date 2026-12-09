@@ -587,11 +587,13 @@ YAML. Repository-local Git settings can override these identities. Register
 each public key with the matching GitHub account for authentication and, when
 signing, as a signing key. Set `git.sign_commits` to `false` to disable signing.
 
-To check the WSL-specific settings, replace the path with a repository under a
-WSL distribution and run these commands from PowerShell:
+To check the WSL-specific settings, run these commands from PowerShell,
+replacing `YOUR-REPOSITORY` with a repository under `~/projects` in WSL. The
+first line asks your default WSL distribution for that folder's
+`\\wsl.localhost\<distro>\home\<user>\...` path:
 
 ```powershell
-$wslRepo = '\\wsl.localhost\YOUR-DISTRO\home\YOUR-WSL-USER\YOUR-REPOSITORY'
+$wslRepo = (wsl.exe -e sh -c 'wslpath -w ~/projects/YOUR-REPOSITORY' | Out-String).Trim()   # your default distro and WSL user, filled in
 git -C $wslRepo status --short
 git -C $wslRepo config --show-origin --get core.eol
 git config --global --show-origin --get-all safe.directory
@@ -1239,35 +1241,43 @@ it's all on the Windows side, outside anything WSL/macOS dotfiles can reach
 documented here rather than only in the cross-platform dev setup doc this
 repo is built from.
 
+These commands act on your default WSL distribution. The first line asks it
+for its name (use `wsl --list --verbose` and set `$distro` by hand for a
+different one); run it again in any new PowerShell window before the others.
+
+```powershell
+$distro = (wsl.exe -e sh -c 'echo $WSL_DISTRO_NAME' | Out-String).Trim(); $distro
+```
+
 **Enable sparse VHDX (Windows 11 22H2+, one-time per distro):**
 ```powershell
-wsl --manage <DistroName> --set-sparse true
+wsl --manage $distro --set-sparse true
 ```
 If your WSL version requires it, rerun with `--allow-unsafe` appended.
 Sparse-VHDX support and flags vary by WSL version, so check `wsl --help` if
 either form is rejected — older WSL builds don't have this command at all.
 Reclaims space automatically as files are deleted going forward. It does
 **not** retroactively shrink a disk that's already bloated — for that,
-compact it manually:
+compact it manually. The VHDX's location depends on how the distro was
+installed (Store distros under `%LOCALAPPDATA%\Packages\...\LocalState`,
+newer ones under `%LOCALAPPDATA%\wsl\{GUID}`), so look it up in WSL's own
+registry entry for the distro rather than guessing. `diskpart` needs an
+**Administrator** PowerShell (same Windows account, since the lookup reads
+your user's registry):
 ```powershell
+$vhdx = Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object DistributionName -eq $distro | ForEach-Object { Join-Path ($_.BasePath -replace '^\\\\\?\\', '') $_.VhdFileName }; $vhdx
 wsl --shutdown
-diskpart
-# inside diskpart:
-select vdisk file="C:\Users\<you>\AppData\Local\Packages\<DistroPackage>\LocalState\ext4.vhdx"
-compact vdisk
-```
-Find the exact path via `wsl --list --verbose` and the distro's package
-folder, or:
-```powershell
-Get-ChildItem -Path "$env:LOCALAPPDATA\Packages" -Filter "ext4.vhdx" -Recurse
+"select vdisk file=`"$vhdx`"`r`ncompact vdisk" | Set-Content -Encoding Ascii "$env:TEMP\compact-wsl.txt"
+diskpart /s "$env:TEMP\compact-wsl.txt"
 ```
 
-**Docker Desktop has its own, separate VHDX** (`docker-desktop-data`, if
-using the WSL2 backend) that grows independently from images/containers/
+**Docker Desktop has its own, separate VHDX** (the `docker-desktop`
+distribution with the WSL2 backend; `docker-desktop-data` on older Docker Desktop
+versions — `wsl --list --verbose` shows which you have) that grows independently from images/containers/
 build cache — manage it the same way (again, add `--allow-unsafe` only if
 your WSL version requires it):
 ```powershell
-wsl --manage docker-desktop-data --set-sparse true
+wsl --manage docker-desktop --set-sparse true   # or docker-desktop-data on older Docker Desktop
 ```
 Docker-level pruning is often the actual source of growth here, more so
 than the VHDX setting itself:
