@@ -20,8 +20,9 @@ param([switch]$DryRun, [switch]$SkipChezmoiUpdate)
 # 4. npm globals per Node version: minor/patch updates from
 #    npm-check-updates applied, major ones only listed (same policy and
 #    reasons as the zsh version), then nvm's shims recreated.
-# 5. pyenv-win: `git pull` of its clone, then `pyenv update` to refresh its
-#    list of installable versions. Python versions themselves are pinned in
+# 5. pyenv-win: `git pull` of its clone, then a refresh of its list of
+#    installable versions (Update-PyenvVersionCache; `pyenv update` itself is
+#    broken on newer Windows). Python versions themselves are pinned in
 #    pyenv-versions.txt, as on Unix.
 #
 # One failing step doesn't stop the rest; the script exits 1 at the end if
@@ -350,7 +351,7 @@ Invoke-Step 'npm globals (npm-check-updates)' {
     }
 }
 
-Invoke-Step 'pyenv-win (git pull, pyenv update)' {
+Invoke-Step 'pyenv-win (git pull, refresh version list)' {
     $pyenvRoot = Join-Path $toolsRoot 'pyenv'
     $pyenvBat = Join-Path $pyenvRoot 'pyenv-win\bin\pyenv.bat'
     if (-not $DryRun -and -not (Test-Path -LiteralPath $pyenvBat)) {
@@ -361,8 +362,19 @@ Invoke-Step 'pyenv-win (git pull, pyenv update)' {
     if (-not $git) {
         throw 'Windows Git was not found on PATH.'
     }
+    # The last refresh rewrote the committed version list; put it back so
+    # the pull can fast-forward (the refresh below rebuilds it anyway).
+    Invoke-Native $git @('-C', $pyenvRoot, 'checkout', '--', 'pyenv-win/.versions_cache.xml')
     Invoke-Native $git @('-C', $pyenvRoot, 'pull', '--ff-only')
-    Invoke-Native $pyenvBat @('update')
+    $python = Get-PyenvPython (Join-Path $pyenvRoot 'pyenv-win')
+    if (-not $python) {
+        if (-not $DryRun) {
+            Write-Warning 'No pyenv-win Python is installed yet to refresh the version list with; keeping the one from git pull.'
+            return
+        }
+        $python = 'C:\pyenv-dry-run\python.exe'
+    }
+    Update-PyenvVersionCache $pyenvRoot $python
 }
 
 if ($script:failures.Count -gt 0) {

@@ -251,7 +251,9 @@ case "$nvm1_node_out" in *'DRYRUN:'*) fail "0029 planned commands despite nvm-wi
 python_out="$(run_dry "$tmp/0030-windows-python.ps1")"
 pyenv_home='D:\Tools Test\pyenv\pyenv-win\'
 expect "$python_out" "DRYRUN: set user env PYENV_ROOT=$pyenv_home"
-expect "$python_out" "DRYRUN: ${pyenv_home}bin\\pyenv.bat update"
+# No Python installed yet: nothing to refresh the version list with, and never
+# the broken `pyenv update`.
+case "$python_out" in *'pyenv.bat update'*|*update_versions_cache*) fail "0030 refreshed the version list without a Python: $python_out" ;; esac
 expect "$python_out" "DRYRUN: ${pyenv_home}bin\\pyenv.bat install 3.14.7"
 expect "$python_out" "DRYRUN: ${pyenv_home}bin\\pyenv.bat global 3.14.7"
 expect "$python_out" "DRYRUN: ${pyenv_home}versions\\3.14.7\\python.exe -m pip install --disable-pip-version-check pipx"
@@ -272,7 +274,9 @@ case "$update_out" in *'D:\Tools Test\nodejs\v26.3.1\npm.cmd install -g --allow-
 expect "$update_out" "DRYRUN: ${nvm2_exe%\\nvm.exe}\\utils\\sync.exe reshim"
 case "$update_out" in *'npm-check-updates not installed, skipping'*) ;; *) fail "update-all did not skip ncu for versions without it: $update_out" ;; esac
 case "$update_out" in *'-C D:\Tools Test\pyenv pull --ff-only'*) ;; *) fail "update-all did not pull pyenv-win: $update_out" ;; esac
-expect "$update_out" 'DRYRUN: D:\Tools Test\pyenv\pyenv-win\bin\pyenv.bat update'
+expect "$update_out" 'DRYRUN: C:\pyenv-dry-run\python.exe D:\Tools Test\pyenv\.github\scripts\update_versions_cache.py'
+case "$update_out" in *'-C D:\Tools Test\pyenv checkout -- pyenv-win/.versions_cache.xml'*'-C D:\Tools Test\pyenv pull --ff-only'*) ;; *) fail "update-all did not reset the version list before pulling: $update_out" ;; esac
+case "$update_out" in *'pyenv.bat update'*) fail "update-all still runs the broken pyenv update: $update_out" ;; esac
 # Full run: chezmoi update first, then the relaunched copy does the rest.
 full_out="$(run_dry_in "$tmp/localappdata-nvm2" 'C:\nvm-test-missing' "$tmp/update-all.ps1")"
 case "$full_out" in *'chezmoi.exe update'*'winget.exe upgrade --id AuthorSoftware.NVMWindows'*) ;; *) fail "update-all did not chezmoi update then relaunch: $full_out" ;; esac
@@ -311,5 +315,38 @@ for _ in 1 2; do
   case "$interp_out" in *'ps1 ran'*) interp_runs=$((interp_runs + 1)) ;; esac
 done
 test "$interp_runs" = 1 || fail "interpreter ran the probe script $interp_runs times (want 1): $interp_out"
+
+# The pyenv-win version-list refresh, for real against a stand-in clone: the
+# global version's python.exe is chosen, a longer list is kept, and a shorter
+# one (a mirror failed) is replaced by the previous list. A .cmd stands in for
+# python.exe and copies next.xml over the list, as the generator would.
+pyroot="$tmp/pyenv-root"
+mkdir -p "$pyroot/.github/scripts" "$pyroot/pyenv-win/versions/3.13.1" "$pyroot/pyenv-win/versions/3.14.7"
+: > "$pyroot/.github/scripts/update_versions_cache.py"
+printf '3.14.7\n' > "$pyroot/pyenv-win/version"
+for v in 3.13.1 3.14.7; do
+  printf '@copy /y "%%~dp0next.xml" "%%~dp1..\\..\\pyenv-win\\.versions_cache.xml" >nul\r\n' > "$pyroot/pyenv-win/versions/$v/python.cmd"
+  printf '<code>a</code><code>b</code><code>c</code>\n' > "$pyroot/pyenv-win/versions/$v/next.xml"
+done
+printf '<code>a</code><code>b</code>\n' > "$pyroot/pyenv-win/.versions_cache.xml"
+printf 'param([switch]$DryRun)\n{{ template "windows-provision.ps1.tmpl" . }}\n' |
+  chezmoi --source="$root" --override-data "$windows_override" execute-template > "$tmp/pyenv-cache.ps1"
+cat >> "$tmp/pyenv-cache.ps1" <<'PS1'
+$root = $args[0]
+$pyenvHome = Join-Path $root 'pyenv-win'
+$python = (Get-PyenvPython $pyenvHome) -replace 'python\.exe$', 'python.cmd'
+"python=$python"
+Update-PyenvVersionCache $root $python
+"grown=$(Get-PyenvCacheCount (Join-Path $pyenvHome '.versions_cache.xml'))"
+Set-Content -LiteralPath (Join-Path $pyenvHome 'versions\3.14.7\next.xml') -Value '<code>a</code>'
+Update-PyenvVersionCache $root $python 3>&1
+"shrunk=$(Get-PyenvCacheCount (Join-Path $pyenvHome '.versions_cache.xml'))"
+PS1
+for v in 3.13.1 3.14.7; do : > "$pyroot/pyenv-win/versions/$v/python.exe"; done
+cache_out="$("$power_shell" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$(native_path "$tmp/pyenv-cache.ps1")" "$(native_path "$pyroot")" 2>&1 | tr -d '\r')"
+case "$cache_out" in *'versions\3.14.7\python.cmd'*) ;; *) fail "Get-PyenvPython did not pick the global version: $cache_out" ;; esac
+expect "$cache_out" 'grown=3'
+expect "$cache_out" 'shrunk=3'
+case "$cache_out" in *'kept the previous list'*) ;; *) fail "a shorter version list was not reported: $cache_out" ;; esac
 
 printf 'Windows tools template and dry-run checks passed.\n'

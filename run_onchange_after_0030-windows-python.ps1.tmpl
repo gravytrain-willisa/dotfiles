@@ -11,7 +11,8 @@ param([switch]$DryRun)
 # PYENV/PYENV_ROOT/PYENV_HOME and its bin+shims PATH entries set as
 # persistent user environment variables. The pip cache moves there too
 # (PIP_CACHE_DIR=<root>\cache\pip). `update-all` upgrades pyenv-win itself
-# (`git -C <root>\pyenv pull`, then `pyenv update`).
+# (`git -C <root>\pyenv pull`, then the version-list refresh in
+# Update-PyenvVersionCache).
 
 $pyenvVersions = @(Get-ManifestEntries (ConvertFrom-Base64Utf8 '{{ include "dot_config/dotfiles/pyenv-versions.txt" | b64enc }}'))
 $pipPackages = @(Get-ManifestEntries (ConvertFrom-Base64Utf8 '{{ include "dot_config/dotfiles/pip-packages.txt" | b64enc }}'))
@@ -47,8 +48,15 @@ foreach ($entry in $pyenvVersions) {
     if (-not (Test-Path -LiteralPath $python)) {
         if (-not $updated) {
             # Refreshes pyenv-win's cached list of installable versions;
-            # without it a newly released version is "not found".
-            Invoke-Native $pyenvBat @('update')
+            # without it a newly released version is "not found". Not with
+            # `pyenv update`, which newer Windows breaks (see
+            # Update-PyenvVersionCache). Before the first Python exists
+            # there's nothing to run the refresh with; a fresh clone's
+            # committed list is as current as pyenv-win upstream.
+            $cachePython = Get-PyenvPython $pyenvHome
+            if ($cachePython) {
+                Update-PyenvVersionCache $pyenvRoot $cachePython
+            }
             $updated = $true
         }
         Invoke-Native $pyenvBat @('install', $version)
