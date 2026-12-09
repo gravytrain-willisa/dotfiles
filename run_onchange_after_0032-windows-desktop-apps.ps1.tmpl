@@ -1,0 +1,89 @@
+param([switch]$DryRun)
+{{ template "windows-provision.ps1.tmpl" . }}
+# Native Windows only (see .chezmoiignore). Installs the desktop apps listed
+# under desktop_apps in .chezmoidata/dotfiles.yaml (each entry's `winget`
+# ID; WSL mode installs the same list from run_onchange_after_0031), then
+# the WSL distribution windows.wsl_distro, so a fresh PC set up from
+# PowerShell ends up ready for the WSL bootstrap. Re-runs whenever either
+# changes. Apps already present are skipped however they were installed;
+# `update-all` upgrades them.
+#
+# The `winget list` and `wsl --list` checks are read-only and run under
+# -DryRun too, so a dry run plans only what is really missing.
+
+$apps = @(
+{{- range .desktop_apps }}
+{{- if and (hasKey . "winget") .winget }}
+    @{ Id = '{{ .winget }}'; Name = '{{ .name }}' },
+{{- end }}
+{{- end }}
+    $null
+) | Where-Object { $_ }
+$wslDistro = '{{ .windows.wsl_distro }}'
+
+$winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+if ($null -eq $winget) {
+    Write-Warning 'winget.exe not found on PATH - install these manually (App Installer from the Microsoft Store provides winget):'
+    foreach ($app in $apps) {
+        Write-Warning "  winget install --id $($app.Id) -e"
+    }
+    Write-Warning "  wsl --install -d $wslDistro"
+    exit 0
+}
+
+# One failed app doesn't stop the rest; the script still fails at the end so
+# chezmoi retries it on the next apply.
+$failed = New-Object 'System.Collections.Generic.List[string]'
+foreach ($app in $apps) {
+    # `winget list` also finds apps installed by hand or by another installer.
+    & $winget.Source list --id $app.Id -e --accept-source-agreements | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Output "$($app.Name) is already installed."
+        continue
+    }
+    try {
+        Invoke-Native $winget.Source @('install', '--id', $app.Id, '-e', '--silent', '--accept-package-agreements', '--accept-source-agreements') -AllowedExitCodes @(0, $wingetAlreadyCurrent)
+    }
+    catch {
+        Write-Warning $_.Exception.Message
+        $failed.Add($app.Name)
+    }
+}
+Update-SessionPath
+
+# The WSL distribution. wsl.exe exists on every current Windows even before
+# WSL is installed (`--list` then fails, which counts as "no distro").
+# WSL_UTF8 makes it print UTF-8 instead of UTF-16. A failure here only warns:
+# nothing else in native mode needs WSL, and enabling it can need a restart
+# first, after which the next `chezmoi apply` tries again.
+$env:WSL_UTF8 = '1'
+$distros = @()
+try {
+    # No 2>$null: under 'Stop', Windows PowerShell 5.1 turns redirected
+    # native stderr into a terminating error.
+    $distros = @(& wsl.exe --list --quiet | ForEach-Object { ([string]$_).Replace([string][char]0, '').Trim() } | Where-Object { $_ })
+    if ($LASTEXITCODE -ne 0) {
+        $distros = @()
+    }
+}
+catch {
+    $distros = @()
+}
+if ($distros -contains $wslDistro) {
+    Write-Output "WSL distribution $wslDistro is already installed."
+}
+else {
+    try {
+        Invoke-Native 'wsl.exe' @('--install', '-d', $wslDistro, '--no-launch')
+        if (-not $DryRun) {
+            Write-Output "Installed WSL distribution $wslDistro. Restart Windows if asked, then open '$wslDistro' from the Start menu once to create your Linux user, and follow README's quick start inside it."
+        }
+    }
+    catch {
+        Write-Warning "$($_.Exception.Message) Restart Windows if WSL was only just enabled, then run chezmoi apply again (or run: wsl --install -d $wslDistro)."
+    }
+}
+
+if ($failed.Count -gt 0) {
+    throw ("These desktop apps failed to install (one may just need a Windows restart to finish): " + ($failed -join ', ') + '. chezmoi will retry them on the next apply.')
+}
