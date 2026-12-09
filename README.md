@@ -620,9 +620,13 @@ nvm-windows 2.x (what this setup installs; Apps list: "NVM for Windows").
 Uninstall each Node version **before** nvm itself, while `nvm.exe` still
 exists; that also removes each version's "Node.js ... via nvm-windows" Apps
 entry. The uninstaller leaves its `.shim` and `.verify` folders behind,
-locked so your account can read them but not delete them; you own them, so
-grant yourself full control (no admin needed) and delete them. Versions under
-`windows.tools_root` aren't removed by the uninstaller either:
+locked so your account can read them but not delete them. You own `.shim`, so
+grant yourself full control (no admin needed) and delete it. `.verify` (three
+small key files) is owned by Administrators, so the `Remove-Item` below can't
+delete it from a normal window: remove the `Author Software` folder under
+`%LOCALAPPDATA%` from an **Administrator** PowerShell using its full path, or
+leave it, since the next install reuses it. Versions under `windows.tools_root`
+aren't removed by the uninstaller either:
 
 ```powershell
 $toolsRoot = 'C:\dev-tools'   # windows.tools_root in .chezmoidata/dotfiles.yaml
