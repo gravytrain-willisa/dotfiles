@@ -135,7 +135,7 @@ Chezmoi can't do these for you. Item numbers below refer to
 | `chezmoi diff` | Preview what `chezmoi apply` would change — renders every template, runs no scripts |
 | `chezmoi apply -v` | Apply for real, printing each script's output |
 | `chezmoi update` | `git pull` the source dir *then* `chezmoi apply` — use this, not plain `apply`, to pick up changes made/pushed since the source dir was last cloned |
-| `update-all` | Update chezmoi, brew/apt, Node patch versions, npm globals, SDKMAN metadata, the winget-installed Windows CLIs (WSL only), and the JRebel agent (WSL only) in one go (runs `chezmoi update`, so it also pulls) |
+| `update-all` | Update chezmoi, brew/apt, Node patch versions, npm globals, SDKMAN metadata, the winget-installed Windows CLIs (WSL only), and the JRebel agent (WSL only) in one go (runs `chezmoi update`, so it also pulls). On native Windows, `update-all` in PowerShell or cmd does the Windows equivalent: `chezmoi update`, the winget CLIs and nvm-windows, Node patches and npm globals, and pyenv-win |
 | `update-node [--all]` | Install the newest patch of the default Node version (`--all`: every version in `nvm-versions.txt`), carrying over its global npm packages and pinning `nvm alias default` to the exact patch. `nvm install 24` alone never upgrades an installed 24.x |
 | `link-major-versions` | Refresh the `~/.local/share/dotfiles/versions/{node,python,java}/<major>` symlinks (e.g. `node/24` → newest installed 24.x). nvm/pyenv/SDKMAN make no such link themselves. Runs automatically on every `chezmoi apply` and in `update-all` |
 | `update-jrebel` | Update just the JRebel agent (WSL only), without the rest of `update-all` |
@@ -204,7 +204,7 @@ than the one you're already editing).
 | Python versions (pyenv; pyenv-win on native Windows) | [`dot_config/dotfiles/pyenv-versions.txt`](dot_config/dotfiles/pyenv-versions.txt) |
 | Global pip packages (also native Windows) | [`dot_config/dotfiles/pip-packages.txt`](dot_config/dotfiles/pip-packages.txt) |
 | Where native Windows keeps Node/Python runtimes and npm/pip caches (outside the user profile, default `C:\dev-tools`) | `windows.tools_root` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
-| Windows-native AWS/1Password CLIs installed via winget (WSL and native Windows), and upgraded by `update-all` on WSL | `winget.aws_packages` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
+| Windows-native AWS/1Password CLIs installed via winget (WSL and native Windows), and upgraded by `update-all` (both) | `winget.aws_packages` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
 | Docker images to pull | [`dot_config/dotfiles/docker-images.txt`](dot_config/dotfiles/docker-images.txt) |
 | Repos to clone into `~/projects` | [`dot_config/dotfiles/git-repos.txt`](dot_config/dotfiles/git-repos.txt) |
 | Beanstalk → GitHub migration pairs | [`dot_config/dotfiles/beanstalk-github-migrations.txt`](dot_config/dotfiles/beanstalk-github-migrations.txt) |
@@ -636,10 +636,17 @@ task or IDE that runs one of them non-interactively can stop at that prompt, so
 run each one by hand first. `nvm doctor` checks the whole nvm setup (PATH
 order, shims, versions).
 
-Native mode has no `update-all`. Upgrade with
-`winget upgrade --id <id> -e` for each package above and
-`git -C C:\dev-tools\pyenv pull` for pyenv-win; a new Node or Python
-patch is installed by editing the manifest and applying again. Using aws-vault
+To update everything later, run `update-all` in PowerShell or cmd
+(`~\.local\bin\update-all.cmd`, which `0028` puts on your user `PATH`; it
+starts `~\.config\dotfiles\update-all.ps1` with `-ExecutionPolicy Bypass`).
+Like the zsh version, it runs `chezmoi update`, then `winget upgrade` for each
+package above (only those IDs, never `--all`), installs the newest patch of
+each Node version in `nvm-versions.txt` with its globals and makes the
+`default` one nvm's default, applies minor/patch npm-global updates with
+`npm-check-updates` (major ones are listed for you to apply), and pulls
+pyenv-win (`git pull` + `pyenv update`). Python versions stay pinned: edit
+`pyenv-versions.txt` and apply. Old Node patches stay installed. Open a new
+terminal afterwards. Add `-DryRun` to see what it would run. Using aws-vault
 with 1Password still needs the persistent Windows env vars from the manual
 setup checklist.
 
@@ -1152,6 +1159,8 @@ Shell/profile templates -> target files
   dot_local/bin/executable_op, _aws-vault, _dotfiles-env-status.tmpl -> ~/.local/bin/ (op/aws-vault wrap the Windows .exe, WSL only)
   dot_gitconfig.tmpl                    -> ~/.gitconfig
   dot_config/git/windows-refresh.ps1.tmpl -> ~/.config/git/windows-refresh.ps1 (native Windows mode)
+  dot_config/dotfiles/update-all.ps1.tmpl -> ~/.config/dotfiles/update-all.ps1 (native Windows update-all)
+  dot_local/bin/update-all.cmd          -> ~/.local/bin/update-all.cmd (native Windows; launches update-all.ps1)
   dot_aws/config.tmpl                   -> ~/.aws/config
   private_dot_ssh/config.tmpl           -> ~/.ssh/config (dir mode 0700)
 

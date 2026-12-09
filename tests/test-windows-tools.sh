@@ -1,7 +1,8 @@
 #!/bin/bash
-# Checks the native Windows provisioning scripts (run_onchange_after_0028..0030)
-# and the shared winget.aws_packages list they read alongside the WSL install
-# script and update-all. Renders the templates for Windows, then (when
+# Checks the native Windows provisioning scripts (run_onchange_after_0028..0030),
+# native update-all (dot_config/dotfiles/update-all.ps1.tmpl) and the shared
+# winget.aws_packages list they read alongside the WSL install script and the
+# zsh update-all. Renders the templates for Windows, then (when
 # PowerShell is reachable) runs the Node/Python scripts with -DryRun, which
 # prints planned commands instead of changing anything.
 if [ "${DOTFILES_TEST_CLEAN_ENV:-}" != 1 ]; then
@@ -31,6 +32,34 @@ for script in 0028-windows-cli-tools 0029-windows-node 0030-windows-python; do
   head -n 1 "$tmp/$script.ps1" | grep -Fx 'param([switch]$DryRun)' >/dev/null ||
     fail "$script.ps1 must start with its param block"
 done
+chezmoi --source="$root" --override-data "$windows_override" execute-template \
+  < "$root/dot_config/dotfiles/update-all.ps1.tmpl" > "$tmp/update-all.ps1"
+if LC_ALL=C grep -n '[^ -~	]' "$tmp/update-all.ps1" >/dev/null; then
+  fail "update-all.ps1 contains non-ASCII text, which Windows PowerShell 5.1 misreads without a BOM"
+fi
+head -n 1 "$tmp/update-all.ps1" | grep -Fx 'param([switch]$DryRun, [switch]$SkipChezmoiUpdate)' >/dev/null ||
+  fail "update-all.ps1 must start with its param block"
+grep -F '%USERPROFILE%\.config\dotfiles\update-all.ps1' "$root/dot_local/bin/update-all.cmd" >/dev/null ||
+  fail 'update-all.cmd does not launch ~\.config\dotfiles\update-all.ps1'
+
+# update-all.ps1 and its .cmd launcher land on native Windows only.
+# managed_for <os> prints the target paths chezmoi would manage there.
+managed_for() {
+  chezmoi --source="$root" --destination="$tmp/dest-$1" \
+    --override-data "{\"chezmoi\":{\"os\":\"$1\",\"homeDir\":\"$tmp/dest-$1\",\"kernel\":{\"osrelease\":\"6.1.0-microsoft-standard-WSL2\"}}}" \
+    managed --include=files
+}
+windows_managed="$(managed_for windows)"
+linux_managed="$(managed_for linux)"
+for file in .config/dotfiles/update-all.ps1 .local/bin/update-all.cmd; do
+  printf '%s\n' "$windows_managed" | grep -Fx "$file" >/dev/null || fail "$file is not installed on Windows"
+  if printf '%s\n' "$linux_managed" | grep -Fx "$file" >/dev/null; then fail "$file is installed on Linux"; fi
+done
+for file in .local/bin/op .config/dotfiles/nvm-versions.txt; do
+  if printf '%s\n' "$windows_managed" | grep -Fx "$file" >/dev/null; then fail "$file leaked into Windows mode"; fi
+done
+grep -F "'.local\bin'" "$tmp/0028-windows-cli-tools.ps1" >/dev/null || fail '0028 does not put ~\.local\bin on PATH'
+
 chezmoi --source="$root" --override-data "$wsl_override" execute-template \
   < "$root/run_once_0015-install-aws-vault.sh.tmpl" > "$tmp/0015.sh"
 chezmoi --source="$root" --override-data "$wsl_override" execute-template \
@@ -51,7 +80,9 @@ test -n "$ids" || fail 'winget.aws_packages is empty'
 for id in $ids; do
   grep -F "'$id'" "$tmp/0028-windows-cli-tools.ps1" >/dev/null || fail "0028 does not install $id"
   grep -F -- "--id $id -e" "$tmp/0015.sh" >/dev/null || fail "0015 does not install $id"
+  grep -F "'$id'," "$tmp/update-all.ps1" >/dev/null || fail "native update-all does not upgrade $id"
 done
+grep -F "'AuthorSoftware.NVMWindows'" "$tmp/update-all.ps1" >/dev/null || fail 'native update-all does not upgrade nvm-windows 2.x'
 # 0015 treats winget's "already installed" (43 through WSL) as success, and
 # still fails on any other winget error.
 mkdir -p "$tmp/stub-bin"
@@ -130,12 +161,12 @@ chezmoi --source="$root" --override-data "$windows_override" execute-template \
 mkdir -p "$tmp/empty" "$tmp/localappdata-nvm2/Author Software/nvm" "$tmp/nvm1-home"
 : > "$tmp/localappdata-nvm2/Author Software/nvm/nvm.exe"
 : > "$tmp/nvm1-home/nvm.exe"
-# run_dry_in <LOCALAPPDATA dir> <NVM_HOME (Windows path)> <script>
+# run_dry_in <LOCALAPPDATA dir> <NVM_HOME (Windows path)> <script> [script args...]
 run_dry_in() {
   DOTFILES_NODE_INDEX_FILE="$(native_path "$tmp/index.json")" NVM_HOME="$2" \
     LOCALAPPDATA="$(native_path "$1")" ProgramFiles="$(native_path "$tmp/empty")" \
     WSLENV="DOTFILES_NODE_INDEX_FILE:NVM_HOME:LOCALAPPDATA:ProgramFiles${WSLENV:+:$WSLENV}" \
-    "$power_shell" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$(native_path "$3")" -DryRun 2>&1 | tr -d '\r'
+    "$power_shell" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$(native_path "$3")" -DryRun "${@:4}" 2>&1 | tr -d '\r'
 }
 run_dry() {
   run_dry_in "$tmp/empty" 'C:\nvm-test-missing' "$1"
@@ -203,5 +234,24 @@ expect "$python_out" "DRYRUN: ${pyenv_home}bin\\pyenv.bat global 3.14.7"
 expect "$python_out" "DRYRUN: ${pyenv_home}versions\\3.14.7\\python.exe -m pip install --disable-pip-version-check pipx"
 expect "$python_out" 'DRYRUN: set user env PIP_CACHE_DIR=D:\Tools Test\cache\pip'
 case "$python_out" in *'pyenv-win.git D:\Tools Test\pyenv'*) ;; *) fail "pyenv-win clone not planned: $python_out" ;; esac
+
+# Native update-all, without the chezmoi update + relaunch: scoped winget
+# upgrades, newest patch of each nvm-versions.txt line (stub index) with its
+# globals, the default made nvm's default, reshim, and the pyenv-win pull.
+update_out="$(run_dry_in "$tmp/localappdata-nvm2" 'C:\nvm-test-missing' "$tmp/update-all.ps1" -SkipChezmoiUpdate)"
+for id in $ids AuthorSoftware.NVMWindows; do
+  case "$update_out" in *"winget.exe upgrade --id $id -e --silent"*) ;; *) fail "update-all did not plan winget upgrade of $id: $update_out" ;; esac
+done
+case "$update_out" in *'chezmoi'*) fail "update-all ran chezmoi despite -SkipChezmoiUpdate: $update_out" ;; esac
+expect "$update_out" "DRYRUN: $nvm2_exe install version 26.3.1"
+expect "$update_out" "DRYRUN: $nvm2_exe use version 26.3.1"
+case "$update_out" in *'D:\Tools Test\nodejs\v26.3.1\npm.cmd install -g --allow-scripts='*) ;; *) fail "update-all did not install globals into the new patch: $update_out" ;; esac
+expect "$update_out" "DRYRUN: ${nvm2_exe%\\nvm.exe}\\utils\\sync.exe reshim"
+case "$update_out" in *'npm-check-updates not installed, skipping'*) ;; *) fail "update-all did not skip ncu for versions without it: $update_out" ;; esac
+case "$update_out" in *'-C D:\Tools Test\pyenv pull --ff-only'*) ;; *) fail "update-all did not pull pyenv-win: $update_out" ;; esac
+expect "$update_out" 'DRYRUN: D:\Tools Test\pyenv\pyenv-win\bin\pyenv.bat update'
+# Full run: chezmoi update first, then the relaunched copy does the rest.
+full_out="$(run_dry_in "$tmp/localappdata-nvm2" 'C:\nvm-test-missing' "$tmp/update-all.ps1")"
+case "$full_out" in *'chezmoi.exe update'*'winget.exe upgrade --id AuthorSoftware.NVMWindows'*) ;; *) fail "update-all did not chezmoi update then relaunch: $full_out" ;; esac
 
 printf 'Windows tools template and dry-run checks passed.\n'

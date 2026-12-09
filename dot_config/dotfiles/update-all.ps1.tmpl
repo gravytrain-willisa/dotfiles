@@ -1,0 +1,242 @@
+param([switch]$DryRun, [switch]$SkipChezmoiUpdate)
+{{ template "windows-provision.ps1.tmpl" . }}
+# Native Windows only (see .chezmoiignore): the counterpart of the zsh
+# update-all in dot_zshrc.tmpl. Run as `update-all` through
+# ~\.local\bin\update-all.cmd, which starts it with -ExecutionPolicy Bypass.
+# Interactive and on-demand, like the zsh one: winget installers can raise
+# UAC prompts.
+#
+# 1. chezmoi update (pull + apply), then re-launch this script, freshly
+#    applied, with -SkipChezmoiUpdate, so the steps below use the new
+#    manifests (the zsh version's closing `exec zsh`, moved up front).
+# 2. winget upgrade, scoped to the IDs this repo installs
+#    (winget.aws_packages plus nvm-windows 2.x), never `--all`.
+# 3. Node: the newest patch of each nvm-versions.txt line, with its
+#    node-globals.txt packages, and the `default` line made nvm's default.
+#    Old patches stay installed (`nvm uninstall <version>` to remove).
+# 4. npm globals per Node version: minor/patch updates from
+#    npm-check-updates applied, major ones only listed (same policy and
+#    reasons as the zsh version), then nvm's shims recreated.
+# 5. pyenv-win: `git pull` of its clone, then `pyenv update` to refresh its
+#    list of installable versions. Python versions themselves are pinned in
+#    pyenv-versions.txt, as on Unix.
+#
+# One failing step doesn't stop the rest; the script exits 1 at the end if
+# any did.
+
+$nvmVersions = @(Get-ManifestEntries (ConvertFrom-Base64Utf8 '{{ include "dot_config/dotfiles/nvm-versions.txt" | b64enc }}'))
+$nodeGlobals = @(Get-ManifestEntries (ConvertFrom-Base64Utf8 '{{ include "dot_config/dotfiles/node-globals.txt" | b64enc }}'))
+
+$wingetIds = @(
+{{- range .winget.aws_packages }}
+    '{{ .id }}',
+{{- end }}
+    'AuthorSoftware.NVMWindows'
+)
+# APPINSTALLER_CLI_ERROR_NO_APPLICATIONS_FOUND (0x8A150014): not installed.
+$wingetNotInstalled = -1978335212
+
+$script:failures = New-Object 'System.Collections.Generic.List[string]'
+
+function Invoke-Step {
+    param([string]$Name, [scriptblock]$Body)
+
+    Write-Output "==> $Name"
+    try {
+        & $Body
+    }
+    catch {
+        Write-Warning "$Name failed: $($_.Exception.Message)"
+        $script:failures.Add($Name)
+    }
+}
+
+function Find-Tool {
+    param([string]$Name)
+
+    $command = Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($command) {
+        return $command.Source
+    }
+    if ($DryRun) {
+        return $Name
+    }
+    return $null
+}
+
+Update-SessionPath
+
+if (-not $SkipChezmoiUpdate) {
+    $chezmoiFailed = $false
+    Invoke-Step 'chezmoi update' {
+        $chezmoi = Find-Tool 'chezmoi.exe'
+        if (-not $chezmoi) {
+            throw 'chezmoi.exe was not found on PATH.'
+        }
+        Invoke-Native $chezmoi @('update')
+    }
+    if ($script:failures.Count -gt 0) {
+        $chezmoiFailed = $true
+    }
+    # The apply may have rewritten this file and changed PATH; a new process
+    # picks up both.
+    $relaunch = @('-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-SkipChezmoiUpdate')
+    if ($DryRun) {
+        $relaunch += '-DryRun'
+    }
+    & (Get-Process -Id $PID).Path @relaunch
+    $code = $LASTEXITCODE
+    if ($chezmoiFailed -and $code -eq 0) {
+        $code = 1
+    }
+    exit $code
+}
+
+Invoke-Step 'winget upgrade (Windows CLIs)' {
+    $winget = Find-Tool 'winget.exe'
+    if (-not $winget) {
+        Write-Warning 'winget.exe not found on PATH - skipping (App Installer from the Microsoft Store provides it).'
+        return
+    }
+    foreach ($id in $wingetIds) {
+        # Like the zsh loop's `|| true`: an unexpected winget error is
+        # reported but doesn't stop the remaining upgrades.
+        try {
+            Invoke-Native $winget @('upgrade', '--id', $id, '-e', '--silent', '--accept-package-agreements', '--accept-source-agreements') -AllowedExitCodes @(0, $wingetAlreadyCurrent, $wingetNotInstalled)
+        }
+        catch {
+            Write-Warning $_.Exception.Message
+        }
+    }
+}
+# winget may have just upgraded nvm-windows (and moved PATH entries).
+Update-SessionPath
+
+$script:nvmDir = $null
+$script:nodeDirs = @()
+Invoke-Step 'node (latest patch of each pinned version)' {
+    $nvm1 = Get-NvmWindows1Home
+    if ($nvm1) {
+        throw (Get-NvmWindows1Message $nvm1)
+    }
+    $nvm = Get-NvmWindowsPath
+    if (-not $nvm) {
+        if (-not $DryRun) {
+            throw 'nvm-windows 2.x was not found under Author Software\nvm in LOCALAPPDATA or Program Files. Run chezmoi apply to install it.'
+        }
+        $nvm = 'C:\nvm-dry-run\nvm.exe'
+    }
+    $script:nvmDir = Split-Path -Parent $nvm
+    $nodeRoot = Join-Path $toolsRoot 'nodejs'
+    $defaultVersion = $null
+    $installed = $false
+    foreach ($entry in $nvmVersions) {
+        try {
+            $resolved = Resolve-NodeVersion $entry.Value
+            $nodeDir = Join-Path $nodeRoot "v$resolved"
+            if (Test-Path -LiteralPath (Join-Path $nodeDir 'node.exe')) {
+                Write-Output "-- node $($entry.Value): already at $resolved --"
+            }
+            else {
+                Write-Output "-- node $($entry.Value): installing $resolved --"
+                Invoke-Native $nvm @('install', 'version', $resolved)
+                # nvm-windows does not reliably exit non-zero on a failed install.
+                if (-not $DryRun -and -not (Test-Path -LiteralPath (Join-Path $nodeDir 'node.exe'))) {
+                    throw "nvm install $resolved did not produce $nodeDir\node.exe."
+                }
+                # Unlike Unix nvm's --reinstall-packages-from, this installs
+                # the node-globals.txt packages (what 0029 would), not
+                # whatever the previous patch had.
+                Install-NodeGlobals $nodeDir @(Get-NodeGlobalsFor $nodeGlobals ([int]$resolved.Split('.')[0]))
+                $installed = $true
+            }
+            if ($entry.Rest -contains 'default') {
+                $defaultVersion = $resolved
+            }
+            $script:nodeDirs += $nodeDir
+        }
+        catch {
+            Write-Warning "node $($entry.Value) failed: $($_.Exception.Message)"
+            $script:failures.Add("node $($entry.Value)")
+        }
+    }
+    if ($null -ne $defaultVersion) {
+        Set-NvmDefault $nvm $defaultVersion
+    }
+    if ($installed) {
+        Write-Output 'Old patch versions are still installed; remove with `nvm uninstall <version>` if unwanted.'
+    }
+}
+
+Invoke-Step 'npm globals (npm-check-updates)' {
+    foreach ($nodeDir in $script:nodeDirs) {
+        $label = "node $(Split-Path -Leaf $nodeDir)"
+        $ncu = Join-Path $nodeDir 'ncu.cmd'
+        if (-not (Test-Path -LiteralPath $ncu)) {
+            Write-Output "-- ${label}: npm-check-updates not installed, skipping --"
+            continue
+        }
+        $savedPath = $env:Path
+        try {
+            # This version's node/npm first, so ncu inspects its globals.
+            $env:Path = "$nodeDir;$env:Path"
+            $json = (& $ncu -g --jsonUpgraded --target minor | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0) {
+                throw "ncu exited with $LASTEXITCODE."
+            }
+            $specs = @()
+            $names = @()
+            if ($json -and $json -ne '{}') {
+                foreach ($property in ($json | ConvertFrom-Json).PSObject.Properties) {
+                    $specs += "$($property.Name)@$($property.Value)"
+                    $names += $property.Name
+                }
+            }
+            # Never `npm install -g` without packages: that upgrades npm
+            # itself to latest, possibly a major bump.
+            if ($specs.Count -eq 0) {
+                Write-Output "-- ${label}: minor/patch already up to date --"
+            }
+            else {
+                Write-Output "-- ${label}: applying minor/patch updates --"
+                Invoke-NodeNpm $nodeDir (@('install', '-g', "--allow-scripts=$($names -join ',')") + $specs)
+            }
+            Write-Output "-- ${label}: major updates available (apply manually) --"
+            & $ncu -g
+        }
+        catch {
+            Write-Warning "$label npm globals failed: $($_.Exception.Message)"
+            $script:failures.Add("$label npm globals")
+        }
+        finally {
+            $env:Path = $savedPath
+        }
+    }
+    # New or upgraded global commands need nvm's shims recreated, as in 0029.
+    if ($script:nvmDir) {
+        Invoke-Native (Join-Path $script:nvmDir 'utils\sync.exe') @('reshim')
+    }
+}
+
+Invoke-Step 'pyenv-win (git pull, pyenv update)' {
+    $pyenvRoot = Join-Path $toolsRoot 'pyenv'
+    $pyenvBat = Join-Path $pyenvRoot 'pyenv-win\bin\pyenv.bat'
+    if (-not $DryRun -and -not (Test-Path -LiteralPath $pyenvBat)) {
+        Write-Warning "pyenv-win not found at $pyenvRoot - skipping. Run chezmoi apply to install it."
+        return
+    }
+    $git = Find-Tool 'git.exe'
+    if (-not $git) {
+        throw 'Windows Git was not found on PATH.'
+    }
+    Invoke-Native $git @('-C', $pyenvRoot, 'pull', '--ff-only')
+    Invoke-Native $pyenvBat @('update')
+}
+
+if ($script:failures.Count -gt 0) {
+    Write-Warning ('update-all finished with failures: ' + ($script:failures -join ', '))
+    exit 1
+}
+if (-not $DryRun) {
+    Write-Output 'update-all done. Open a new terminal to pick up any PATH or environment changes.'
+}

@@ -2,10 +2,11 @@ param([switch]$DryRun)
 {{ template "windows-provision.ps1.tmpl" . }}
 # Native Windows only (see .chezmoiignore). Installs the same AWS/1Password
 # CLIs WSL mode puts on the Windows side (winget.aws_packages in
-# .chezmoidata/dotfiles.yaml, shared with run_once_0015 and update-all), plus
+# .chezmoidata/dotfiles.yaml, shared with run_once_0015 and both update-alls), plus
 # nvm-windows 2.x (AuthorSoftware.NVMWindows) for run_onchange_after_0029. Re-runs whenever that
-# list changes. Only installs what's missing; upgrades are a manual
-# `winget upgrade --id <id>` here, since native mode has no update-all.
+# list changes. Only installs what's missing; `update-all`
+# (~\.config\dotfiles\update-all.ps1, through ~\.local\bin\update-all.cmd)
+# upgrades them. Also puts ~\.local\bin on the user PATH for that command.
 
 $packages = @(
 {{- range .winget.aws_packages }}
@@ -14,7 +15,13 @@ $packages = @(
     @{ Id = 'AuthorSoftware.NVMWindows'; Exe = 'nvm.exe' }
 )
 
+# ~\.local\bin holds update-all.cmd (dot_local/bin/update-all.cmd).
+$localBin = Join-Path $homePath.Replace('/', '\') '.local\bin'
+Initialize-Directory $localBin
+Add-UserPathEntries @($localBin)
+Send-EnvironmentChange
 Update-SessionPath
+
 $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
 if ($null -eq $winget) {
     Write-Warning 'winget.exe not found on PATH - install these manually (App Installer from the Microsoft Store provides winget):'
@@ -24,9 +31,6 @@ if ($null -eq $winget) {
     exit 0
 }
 
-# winget's "already installed" (APPINSTALLER_CLI_ERROR_PACKAGE_ALREADY_INSTALLED,
-# 0x8A15002B): installed but not on this process's PATH yet. Not a failure.
-$alreadyInstalled = -1978335189
 foreach ($package in $packages) {
     if ($package.Exe -eq 'nvm.exe') {
         # Judged by 2.x's known install locations, not by an nvm.exe on
@@ -43,7 +47,7 @@ foreach ($package in $packages) {
     elseif (Get-Command $package.Exe -ErrorAction SilentlyContinue) {
         continue
     }
-    Invoke-Native $winget.Source @('install', '--id', $package.Id, '-e', '--silent', '--accept-package-agreements', '--accept-source-agreements') -AllowedExitCodes @(0, $alreadyInstalled)
+    Invoke-Native $winget.Source @('install', '--id', $package.Id, '-e', '--silent', '--accept-package-agreements', '--accept-source-agreements') -AllowedExitCodes @(0, $wingetAlreadyCurrent)
 }
 
 if (-not $DryRun) {

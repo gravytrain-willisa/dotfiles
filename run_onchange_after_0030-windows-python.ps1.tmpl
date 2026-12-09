@@ -10,7 +10,8 @@ param([switch]$DryRun)
 # user profile so Python versions stay out of profile backups - with
 # PYENV/PYENV_ROOT/PYENV_HOME and its bin+shims PATH entries set as
 # persistent user environment variables. The pip cache moves there too
-# (PIP_CACHE_DIR=<root>\cache\pip). Upgrade with `git -C <root>\pyenv pull`.
+# (PIP_CACHE_DIR=<root>\cache\pip). `update-all` upgrades pyenv-win itself
+# (`git -C <root>\pyenv pull`, then `pyenv update`).
 
 $pyenvVersions = @(Get-ManifestEntries (ConvertFrom-Base64Utf8 '{{ include "dot_config/dotfiles/pyenv-versions.txt" | b64enc }}'))
 $pipPackages = @(Get-ManifestEntries (ConvertFrom-Base64Utf8 '{{ include "dot_config/dotfiles/pip-packages.txt" | b64enc }}'))

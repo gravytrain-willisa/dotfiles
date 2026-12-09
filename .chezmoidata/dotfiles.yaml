@@ -39,8 +39,9 @@ windows:
 
 # Windows-native AWS/1Password CLIs installed via winget — the single list
 # read by run_once_0015-install-aws-vault.sh.tmpl (WSL, through interop),
-# run_onchange_0028-windows-cli-tools.ps1.tmpl (native Windows) and the
-# WSL-only winget upgrade loop in update-all (dot_zshrc.tmpl). `exe` is the
+# run_onchange_0028-windows-cli-tools.ps1.tmpl (native Windows), the
+# WSL-only winget upgrade loop in update-all (dot_zshrc.tmpl) and native
+# Windows' update-all (dot_config/dotfiles/update-all.ps1.tmpl). `exe` is the
 # command whose presence means "already installed" (the file name exactly as
 # installed: the SAM CLI ships sam.cmd, not an .exe).
 winget:

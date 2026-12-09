@@ -70,51 +70,6 @@ $npmCache = Join-Path $toolsRoot 'cache\npm'
 Initialize-Directory $npmCache
 Set-UserEnv 'npm_config_cache' $npmCache
 
-$script:nodeIndex = $null
-function Resolve-NodeVersion {
-    param([string]$Version)
-
-    $version = $Version.TrimStart('v')
-    if ($version -match '^\d+\.\d+\.\d+$') {
-        return $version
-    }
-    if ($null -eq $script:nodeIndex) {
-        if ($env:DOTFILES_NODE_INDEX_FILE) {
-            $script:nodeIndex = Get-Content -Raw -LiteralPath $env:DOTFILES_NODE_INDEX_FILE | ConvertFrom-Json
-        }
-        else {
-            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-            $script:nodeIndex = Invoke-RestMethod -Uri 'https://nodejs.org/dist/index.json' -UseBasicParsing
-        }
-    }
-    # The index is ordered newest first.
-    $prefix = "v$version."
-    foreach ($release in $script:nodeIndex) {
-        if (([string]$release.version).StartsWith($prefix)) {
-            return ([string]$release.version).TrimStart('v')
-        }
-    }
-    throw "No Node.js release matches '$Version' (from nvm-versions.txt)."
-}
-
-function Test-NodeConstraint {
-    param([string]$Token, [int]$Major)
-
-    if ($Token -notmatch '^(>=|<=|==|>|<|=)(\d+)$') {
-        Write-Warning "Ignoring package with invalid version constraint '$Token'"
-        return $false
-    }
-    $number = [int]$Matches[2]
-    switch -exact ($Matches[1]) {
-        '>=' { return $Major -ge $number }
-        '<=' { return $Major -le $number }
-        '==' { return $Major -eq $number }
-        '=' { return $Major -eq $number }
-        '>' { return $Major -gt $number }
-        '<' { return $Major -lt $number }
-    }
-}
-
 $defaultVersion = $null
 foreach ($entry in $nvmVersions) {
     $resolved = Resolve-NodeVersion $entry.Value
@@ -131,31 +86,7 @@ foreach ($entry in $nvmVersions) {
     }
 
     $major = [int]$resolved.Split('.')[0]
-    $packages = @()
-    foreach ($globalEntry in $nodeGlobals) {
-        $ok = $true
-        foreach ($token in $globalEntry.Rest) {
-            if (-not (Test-NodeConstraint $token $major)) {
-                $ok = $false
-                break
-            }
-        }
-        if ($ok) {
-            $packages += $globalEntry.Value
-        }
-    }
-    if ($packages.Count -gt 0) {
-        # This version's node.exe first on PATH, so package install scripts
-        # run under the Node they are being installed for.
-        $savedPath = $env:Path
-        try {
-            $env:Path = "$nodeDir;$env:Path"
-            Invoke-Native (Join-Path $nodeDir 'npm.cmd') (@('install', '-g', "--allow-scripts=$($packages -join ',')") + $packages)
-        }
-        finally {
-            $env:Path = $savedPath
-        }
-    }
+    Install-NodeGlobals $nodeDir @(Get-NodeGlobalsFor $nodeGlobals $major)
 }
 
 # Global commands (claude, npx, ...) become callable through shims that
@@ -167,18 +98,5 @@ if ($null -eq $defaultVersion) {
     Write-Warning 'No version in nvm-versions.txt is marked default; leaving the active nvm-windows version unchanged.'
 }
 else {
-    $current = ''
-    if (-not $DryRun) {
-        try {
-            $current = [string]((& $nvm default --json | Out-String) | ConvertFrom-Json).default
-        }
-        catch {
-            # No default yet, or output that isn't JSON: just set it.
-            $current = ''
-        }
-    }
-    if ($current.TrimStart('v') -ne $defaultVersion) {
-        Write-Output "Setting Node $defaultVersion as the nvm-windows default."
-        Invoke-Native $nvm @('use', 'version', $defaultVersion)
-    }
+    Set-NvmDefault $nvm $defaultVersion
 }

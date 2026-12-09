@@ -197,6 +197,17 @@ function Add-UserPathEntries {
     }
 }
 
+# Announces a user environment change (WM_SETTINGCHANGE) when no
+# Set-UserEnv call follows an Add/Remove-UserPathEntries to do it.
+# SetEnvironmentVariable broadcasts on every call, even when deleting a
+# variable that doesn't exist, so this changes nothing else.
+function Send-EnvironmentChange {
+    if ($DryRun) {
+        return
+    }
+    [Environment]::SetEnvironmentVariable('DOTFILES_ENV_REFRESH', $null, 'User')
+}
+
 # Removes entries (compared expanded, case-insensitively, ignoring a trailing
 # backslash) from the User PATH, through the registry for the same reason as
 # Add-UserPathEntries. Call Set-UserEnv afterwards so the change is broadcast.
@@ -222,5 +233,127 @@ function Remove-UserPathEntries {
     }
     finally {
         $key.Close()
+    }
+}
+
+# winget's APPINSTALLER_CLI_ERROR_PACKAGE_ALREADY_INSTALLED (0x8A15002B):
+# from `install`, already installed but not on this process's PATH yet;
+# from `upgrade`, no newer version available. Neither is a failure.
+$wingetAlreadyCurrent = -1978335189
+
+# Node helpers shared by run_onchange_after_0029 (install) and update-all
+# (upgrade), both driven by nvm-versions.txt and node-globals.txt.
+
+$script:nodeIndex = $null
+# A bare major (26) or major.minor resolves to the newest matching release
+# from nodejs.org's index, like Linux nvm does; a full x.y.z is returned as
+# is. DOTFILES_NODE_INDEX_FILE substitutes a local index (tests).
+function Resolve-NodeVersion {
+    param([string]$Version)
+
+    $version = $Version.TrimStart('v')
+    if ($version -match '^\d+\.\d+\.\d+$') {
+        return $version
+    }
+    if ($null -eq $script:nodeIndex) {
+        if ($env:DOTFILES_NODE_INDEX_FILE) {
+            $script:nodeIndex = Get-Content -Raw -LiteralPath $env:DOTFILES_NODE_INDEX_FILE | ConvertFrom-Json
+        }
+        else {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+            $script:nodeIndex = Invoke-RestMethod -Uri 'https://nodejs.org/dist/index.json' -UseBasicParsing
+        }
+    }
+    # The index is ordered newest first.
+    $prefix = "v$version."
+    foreach ($release in $script:nodeIndex) {
+        if (([string]$release.version).StartsWith($prefix)) {
+            return ([string]$release.version).TrimStart('v')
+        }
+    }
+    throw "No Node.js release matches '$Version' (from nvm-versions.txt)."
+}
+
+function Test-NodeConstraint {
+    param([string]$Token, [int]$Major)
+
+    if ($Token -notmatch '^(>=|<=|==|>|<|=)(\d+)$') {
+        Write-Warning "Ignoring package with invalid version constraint '$Token'"
+        return $false
+    }
+    $number = [int]$Matches[2]
+    switch -exact ($Matches[1]) {
+        '>=' { return $Major -ge $number }
+        '<=' { return $Major -le $number }
+        '==' { return $Major -eq $number }
+        '=' { return $Major -eq $number }
+        '>' { return $Major -gt $number }
+        '<' { return $Major -lt $number }
+    }
+}
+
+# node-globals.txt entries whose constraints (all ANDed) allow this major.
+function Get-NodeGlobalsFor {
+    param([object[]]$Globals, [int]$Major)
+
+    $packages = @()
+    foreach ($globalEntry in $Globals) {
+        $ok = $true
+        foreach ($token in $globalEntry.Rest) {
+            if (-not (Test-NodeConstraint $token $Major)) {
+                $ok = $false
+                break
+            }
+        }
+        if ($ok) {
+            $packages += $globalEntry.Value
+        }
+    }
+    return $packages
+}
+
+# Runs `npm.cmd <args>` from one installed version's folder, with that
+# version's node.exe first on PATH so package install scripts run under the
+# Node they are being installed for.
+function Invoke-NodeNpm {
+    param([string]$NodeDir, [string[]]$ArgumentList)
+
+    $savedPath = $env:Path
+    try {
+        $env:Path = "$NodeDir;$env:Path"
+        Invoke-Native (Join-Path $NodeDir 'npm.cmd') $ArgumentList
+    }
+    finally {
+        $env:Path = $savedPath
+    }
+}
+
+function Install-NodeGlobals {
+    param([string]$NodeDir, [string[]]$Packages)
+
+    if ($Packages.Count -eq 0) {
+        return
+    }
+    Invoke-NodeNpm $NodeDir (@('install', '-g', "--allow-scripts=$($Packages -join ',')") + $Packages)
+}
+
+# Makes $Version nvm-windows' default unless it already is. 2.x switches
+# through shims, so this needs no elevation.
+function Set-NvmDefault {
+    param([string]$Nvm, [string]$Version)
+
+    $current = ''
+    if (-not $DryRun) {
+        try {
+            $current = [string]((& $Nvm default --json | Out-String) | ConvertFrom-Json).default
+        }
+        catch {
+            # No default yet, or output that isn't JSON: just set it.
+            $current = ''
+        }
+    }
+    if ($current.TrimStart('v') -ne $Version) {
+        Write-Output "Setting Node $Version as the nvm-windows default."
+        Invoke-Native $Nvm @('use', 'version', $Version)
     }
 }

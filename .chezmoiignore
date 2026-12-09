@@ -10,6 +10,14 @@
 .config/git/*
 !.config/git/windows-refresh.ps1
 !.config/git/windows-wsl.gitconfig
+!.config/dotfiles
+.config/dotfiles/*
+!.config/dotfiles/update-all.ps1
+!.local/
+.local/*
+!.local/bin
+.local/bin/*
+!.local/bin/update-all.cmd
 !0027-windows-git.ps1
 !0028-windows-cli-tools.ps1
 !0029-windows-node.ps1
@@ -21,6 +29,8 @@
 0030-windows-python.ps1
 .config/git/windows-refresh.ps1
 .config/git/windows-wsl.gitconfig
+.config/dotfiles/update-all.ps1
+.local/bin/update-all.cmd
 {{- if not (and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower))) }}
 .local/bin/op
 .local/bin/aws-vault
