@@ -682,7 +682,9 @@ package above (only those IDs, never `--all`), installs the newest patch of
 each Node version in `nvm-versions.txt` with its globals and makes the
 `default` one nvm's default, applies minor/patch npm-global updates with
 `npm-check-updates` (major ones are listed for you to apply), and pulls
-pyenv-win (`git pull` + `pyenv update`). Python versions stay pinned: edit
+pyenv-win (`git pull`, then a refresh of its list of installable Python
+versions with pyenv-win's own Python script, since `pyenv update` is broken on
+newer Windows builds). Python versions stay pinned: edit
 `pyenv-versions.txt` and apply. Old Node patches stay installed. Open a new
 terminal afterwards. Add `-DryRun` to see what it would run. Using aws-vault
 with 1Password still needs the persistent Windows env vars from the manual

@@ -356,3 +356,75 @@ function Set-NvmDefault {
         Invoke-Native $Nvm @('use', 'version', $Version)
     }
 }
+
+# pyenv-win helpers shared by run_onchange_after_0030 (install) and
+# update-all (upgrade).
+#
+# `pyenv update` (pyenv-win's libexec\pyenv-update.vbs) is broken on newer
+# Windows builds: it parses the download mirrors with the legacy MSHTML
+# "htmlfile" object, which now fails with "htmlfile: This command is not
+# supported", and pyenv.bat still exits 0. pyenv-win's own CI builds the same
+# list (pyenv-win\.versions_cache.xml, committed upstream) with a
+# standard-library Python script that ships in every clone,
+# .github\scripts\update_versions_cache.py, so run that instead, with a
+# Python pyenv-win already installed. That script ignores download errors and
+# would save whatever it did find, so a result listing fewer versions than
+# before is discarded.
+
+# The python.exe of pyenv-win's global version, else of any installed
+# version; $null before the first Python is installed.
+function Get-PyenvPython {
+    param([string]$PyenvHome)
+
+    $candidates = @()
+    $globalFile = Join-Path $PyenvHome 'version'
+    if (Test-Path -LiteralPath $globalFile) {
+        $globalVersion = (Get-Content -LiteralPath $globalFile -TotalCount 1)
+        if ($globalVersion) {
+            $candidates += Join-Path $PyenvHome "versions\$($globalVersion.Trim())\python.exe"
+        }
+    }
+    $versionsDir = Join-Path $PyenvHome 'versions'
+    if (Test-Path -LiteralPath $versionsDir) {
+        $candidates += @(Get-ChildItem -LiteralPath $versionsDir -Directory | Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'python.exe' })
+    }
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath $candidate) {
+            return $candidate
+        }
+    }
+    return $null
+}
+
+function Get-PyenvCacheCount {
+    param([string]$Cache)
+
+    if (-not (Test-Path -LiteralPath $Cache)) {
+        return 0
+    }
+    return ([regex]::Matches([IO.File]::ReadAllText($Cache), '<code>')).Count
+}
+
+function Update-PyenvVersionCache {
+    param([string]$PyenvRoot, [string]$Python)
+
+    $generator = Join-Path $PyenvRoot '.github\scripts\update_versions_cache.py'
+    $cache = Join-Path $PyenvRoot 'pyenv-win\.versions_cache.xml'
+    if (-not $DryRun -and -not (Test-Path -LiteralPath $generator)) {
+        throw "$generator not found. Update pyenv-win (git -C $PyenvRoot pull) and retry."
+    }
+    $before = Get-PyenvCacheCount $cache
+    $saved = $null
+    if ($before -gt 0) {
+        $saved = [IO.File]::ReadAllBytes($cache)
+    }
+    Invoke-Native $Python @($generator)
+    if ($DryRun) {
+        return
+    }
+    $after = Get-PyenvCacheCount $cache
+    if ($after -lt $before) {
+        [IO.File]::WriteAllBytes($cache, $saved)
+        Write-Warning "Refreshing pyenv-win's version list found $after installers, fewer than the $before it had (a download mirror probably failed); kept the previous list."
+    }
+}

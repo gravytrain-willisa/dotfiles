@@ -1717,8 +1717,10 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       `PATH` entries written as persistent user env vars. The `PATH` edit
       goes through the registry directly, since
       `[Environment]::SetEnvironmentVariable` would flatten other entries'
-      `%VAR%` references. Then `pyenv update` (only when something needs
-      installing), `pyenv install`, `pyenv global` for the `default`
+      `%VAR%` references. Then a refresh of pyenv-win's list of installable
+      versions (only when something needs installing, and only once a
+      pyenv-win Python exists to run it with; a fresh clone's committed list
+      is as current as upstream), `pyenv install`, `pyenv global` for the `default`
       version, and its `python -m pip install` per package, collecting
       failures and exiting non-zero like item 12. It warns, but changes
       nothing, if `python` would still resolve to the Windows App execution
@@ -1750,7 +1752,8 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     `--reinstall-packages-from`), and the `default` one made nvm's default;
     `npm-check-updates` minor/patch updates per version, majors only listed,
     as item 25 does, then `reshim`; and `git pull --ff-only` of pyenv-win
-    plus `pyenv update`. Python versions stay pinned in the manifest. One
+    plus the same version-list refresh. Python versions stay pinned in the
+    manifest. One
     failing step doesn't stop the others; it exits 1 at the end if any
     failed. The Node helpers it shares with `0029` (version resolution,
     constraint matching, global installs, setting the default) live in
@@ -1774,6 +1777,21 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     rather than counted as a failure; such a machine installs `update-all`
     by rendering it from WSL (README, "Native Windows Git"), which is needed
     once either way.
+
+    **pyenv-win's version list.** `pyenv update` (pyenv-win's
+    `libexec\pyenv-update.vbs`) is broken on newer Windows builds: it parses
+    the download mirrors with the legacy MSHTML `htmlfile` object, which now
+    fails with "htmlfile: This command is not supported", and `pyenv.bat`
+    still exits 0, so the failure is silent. pyenv-win's own CI builds the
+    same `pyenv-win\.versions_cache.xml` with a standard-library Python
+    script that ships in every clone (`.github\scripts\update_versions_cache.py`),
+    but only commits it when a maintainer merges that week's update, which
+    has been weeks to months apart. So `0030` and `update-all` run that script
+    instead, with pyenv-win's global Python (`Update-PyenvVersionCache` in
+    `windows-provision.ps1.tmpl`). It ignores download errors, so a result
+    listing fewer versions than before is discarded with a warning.
+    `update-all` resets the regenerated file before `git pull --ff-only`, so
+    the local change never blocks the pull.
 
 30. **Non-interactive shells (`~/.zshenv`, `env.sh`, `~/.bash_env`)** —
     `~/.zshrc` is read only by interactive zsh, so an agent, `zsh script`,
