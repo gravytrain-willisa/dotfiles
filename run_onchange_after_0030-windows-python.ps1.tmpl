@@ -1,0 +1,112 @@
+param([switch]$DryRun)
+{{ template "windows-provision.ps1.tmpl" . }}
+# Native Windows only (see .chezmoiignore). The pyenv-win counterpart of
+# run_onchange_0011-pyenv-versions + run_onchange_0012-pip-packages, driven
+# by the same two manifests (embedded below, so editing either re-runs this).
+#
+# pyenv-win has no winget package. It is cloned with Git (already a
+# prerequisite of native mode) into <windows.tools_root>\pyenv - the same
+# layout pyenv-win's own installer uses under ~\.pyenv, but outside the
+# user profile so Python versions stay out of profile backups - with
+# PYENV/PYENV_ROOT/PYENV_HOME and its bin+shims PATH entries set as
+# persistent user environment variables. The pip cache moves there too
+# (PIP_CACHE_DIR=<root>\cache\pip). Upgrade with `git -C <root>\pyenv pull`.
+
+$pyenvVersions = @(Get-ManifestEntries (ConvertFrom-Base64Utf8 '{{ include "dot_config/dotfiles/pyenv-versions.txt" | b64enc }}'))
+$pipPackages = @(Get-ManifestEntries (ConvertFrom-Base64Utf8 '{{ include "dot_config/dotfiles/pip-packages.txt" | b64enc }}'))
+
+$pyenvRoot = Join-Path $toolsRoot 'pyenv'
+$pyenvHome = (Join-Path $pyenvRoot 'pyenv-win') + '\'
+$pyenvBat = Join-Path $pyenvHome 'bin\pyenv.bat'
+$shimsDir = Join-Path $pyenvHome 'shims'
+
+if (-not (Test-Path -LiteralPath $pyenvBat)) {
+    if (Test-Path -LiteralPath $pyenvRoot) {
+        throw "$pyenvRoot exists but does not contain pyenv-win\bin\pyenv.bat. Move it aside and run chezmoi apply again."
+    }
+    Initialize-Directory $toolsRoot
+    $git = Get-Command git.exe -ErrorAction SilentlyContinue
+    if ($null -eq $git) {
+        throw 'Windows Git was not found on PATH. Install Git for Windows and retry.'
+    }
+    Invoke-Native $git.Source @('clone', 'https://github.com/pyenv-win/pyenv-win.git', $pyenvRoot)
+}
+
+Add-UserPathEntries @((Join-Path $pyenvHome 'bin'), $shimsDir)
+foreach ($name in @('PYENV', 'PYENV_ROOT', 'PYENV_HOME')) {
+    Set-UserEnv $name $pyenvHome
+}
+Update-SessionPath
+
+$updated = $false
+$defaultVersion = $null
+foreach ($entry in $pyenvVersions) {
+    $version = $entry.Value
+    $python = Join-Path $pyenvHome "versions\$version\python.exe"
+    if (-not (Test-Path -LiteralPath $python)) {
+        if (-not $updated) {
+            # Refreshes pyenv-win's cached list of installable versions;
+            # without it a newly released version is "not found".
+            Invoke-Native $pyenvBat @('update')
+            $updated = $true
+        }
+        Invoke-Native $pyenvBat @('install', $version)
+        if (-not $DryRun -and -not (Test-Path -LiteralPath $python)) {
+            throw "pyenv install $version did not produce $python."
+        }
+    }
+    if ($entry.Rest -contains 'default') {
+        $defaultVersion = $version
+    }
+}
+
+if ($null -eq $defaultVersion) {
+    Write-Warning 'No version in pyenv-versions.txt is marked default; skipping pyenv global and pip-packages.txt.'
+    exit 0
+}
+Invoke-Native $pyenvBat @('global', $defaultVersion)
+
+# Failures are collected rather than aborting on the first one, and the
+# script still exits non-zero at the end, so chezmoi retries it on the next
+# apply (same as run_onchange_0012).
+$defaultPython = Join-Path $pyenvHome "versions\$defaultVersion\python.exe"
+$pipCache = Join-Path $toolsRoot 'cache\pip'
+Initialize-Directory $pipCache
+Set-UserEnv 'PIP_CACHE_DIR' $pipCache
+$failures = 0
+foreach ($package in $pipPackages) {
+    try {
+        Invoke-Native $defaultPython @('-m', 'pip', 'install', '--disable-pip-version-check', $package.Value)
+    }
+    catch {
+        Write-Warning "Failed to install $($package.Value) - skipping: $($_.Exception.Message)"
+        $failures++
+    }
+}
+
+# Windows' "App execution aliases" python.exe stubs (in WindowsApps), or a
+# separately installed Python on the machine PATH, can win over the shims.
+# That's a manual setting, so only warn.
+if (-not $DryRun) {
+    $effective = @()
+    foreach ($target in @('Machine', 'User')) {
+        $value = [Environment]::GetEnvironmentVariable('Path', $target)
+        if ($value) {
+            $effective += @($value -split ';' | Where-Object { $_ })
+        }
+    }
+    foreach ($directory in $effective) {
+        $found = @('python.exe', 'python.bat', 'python.cmd') | Where-Object { Test-Path -LiteralPath (Join-Path $directory $_) }
+        if ($found) {
+            if ($directory.TrimEnd('\') -ne $shimsDir.TrimEnd('\')) {
+                Write-Warning "New terminals will run python from '$directory', not the pyenv-win shims. Turn off python.exe/python3.exe under Settings > Apps > Advanced app settings > App execution aliases, or remove that directory from PATH."
+            }
+            break
+        }
+    }
+}
+
+if ($failures -gt 0) {
+    Write-Warning "$failures package(s) failed to install - chezmoi will retry this script on the next apply."
+    exit 1
+}

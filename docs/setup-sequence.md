@@ -1443,8 +1443,10 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     in `sdkman-packages.txt` instead, same as any other manifest in this
     repo. On WSL only, also runs `winget.exe upgrade --id ...` for each of
     the five packages this setup installs via winget
-    (`Starship.Starship`, `ByteNess.AWSVault`, `Amazon.AWSCLI`,
-    `Amazon.SAM-CLI`, `AgileBits.1Password.CLI` — see items 15 and 19) — these are
+    (`Starship.Starship`, plus the `winget.aws_packages` list in
+    `.chezmoidata/dotfiles.yaml` — `ByteNess.AWSVault`, `Amazon.AWSCLI`,
+    `Amazon.SAM-CLI`, `AgileBits.1Password.CLI`, the same list item 15's
+    script installs — see items 15 and 19) — these are
     Windows-native binaries outside WSL's brew/apt, so nothing above this
     step ever touches them, and they'd otherwise silently drift out of
     date (observed in practice: a Windows-side AWS CLI several patch
@@ -1585,14 +1587,15 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     back to another owner's key. `git.sign_commits: false` or omitting
     `sign_commits` disables signing.
 
-    **Native Windows Git-only mode** uses the same account data but is
+    **Native Windows mode's Git configuration** uses the same account data but is
     intentionally separate from WSL's Linux Git config. On Windows,
     [`.chezmoiignore`](../.chezmoiignore) excludes Unix provisioning and
     unrelated dotfiles; only `~/.gitconfig`,
     `~/.config/git/windows-wsl.gitconfig`,
     [`dot_config/git/windows-refresh.ps1.tmpl`](../dot_config/git/windows-refresh.ps1.tmpl),
     and [`run_after_0027-windows-git.ps1.tmpl`](../run_after_0027-windows-git.ps1.tmpl)
-    are applied. The refresh script regenerates author profiles and an
+    are applied for Git (plus the install scripts described at the end of
+    this item). The refresh script regenerates author profiles and an
     isolated `~/.config/git/windows_ssh_config` on every apply, then reads
     public keys from Windows OpenSSH's agent, fingerprints them with
     `ssh-keygen.exe`, and writes only exact matches under `ssh_keys/` and
@@ -1648,6 +1651,84 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     For a complete native Windows installation and test walkthrough, see
     [`README.md`](../README.md#native-windows-git) and
     [`docs/windows-git-testing.md`](windows-git-testing.md).
+
+    **Native Windows CLI tools, Node and Python.** Beyond Git, native mode
+    installs only what's useful from plain PowerShell — not the login
+    functions (`aws-login`, `op-login`, CodeArtifact/ECR), which stay
+    zsh-only. Three `run_onchange_after_` PowerShell scripts run after
+    `0027`, sharing helpers from
+    [`.chezmoitemplates/windows-provision.ps1.tmpl`](../.chezmoitemplates/windows-provision.ps1.tmpl):
+
+    - [`run_onchange_after_0028-windows-cli-tools.ps1.tmpl`](../run_onchange_after_0028-windows-cli-tools.ps1.tmpl)
+      winget-installs the `winget.aws_packages` list (the same IDs item 15
+      installs on the Windows side from WSL) plus nvm-windows **2.x**
+      (`AuthorSoftware.NVMWindows`, winget moniker `nvm-windows`, published
+      by Author Software). 2.x counts as installed only when its `nvm.exe` is
+      at one of its installer's locations (`Author Software\nvm` under
+      `%LOCALAPPDATA%` for a per-user install, or Program Files), not when
+      any `nvm.exe` is on `PATH`: that could be the legacy **1.x**
+      (`CoreyButler.NVMforWindows`, still on winget but no longer
+      developed), a different program that switches versions with an
+      elevated symlink and has a different command set. Both may set
+      `NVM_HOME` (2.0.1 from winget does), so 1.x is recognised as an
+      `NVM_HOME` whose `nvm.exe` is *not* in an `Author Software\nvm`
+      folder; `nvm.exe` has no file version to check instead. Running
+      both would leave two Node managers fighting over `PATH`, so when 1.x
+      is present `0028` doesn't install 2.x beside it (it warns), and `0029`
+      stops with a message pointing at the README's removal steps.
+    - [`run_onchange_after_0029-windows-node.ps1.tmpl`](../run_onchange_after_0029-windows-node.ps1.tmpl)
+      embeds `nvm-versions.txt` and `node-globals.txt` (so editing either
+      re-runs it, the same rule as item 9). Bare majors resolve to their
+      newest release from nodejs.org's `index.json`, like Linux nvm, rather
+      than depending on nvm-windows' partial-version handling. Versions are
+      stored under `<windows.tools_root>\nodejs` (default
+      `C:\dev-tools\nodejs`, set with `nvm cfg set root=...`; versions
+      already under an old root aren't moved) rather than its default
+      `%LOCALAPPDATA%\Author Software\nvm\installs`, and `npm_config_cache` points at
+      `<root>\cache\npm`: Node versions plus their global `node_modules`
+      run to hundreds of MB of small files, which shouldn't ride along in
+      profile backups. Only the small `nvm.exe` install stays in the
+      profile. 2.x keeps its runtime data in the root's **parent** (so
+      `windows.tools_root` itself): a `.shim` folder holding `node`/`npm`/
+      `npx` and a shim per global command, reached through a `.nodejs`
+      junction that must be on `PATH`, plus `proxy.exe` and a `.verify`
+      folder owned by Administrators. Changing `root` doesn't touch `PATH`,
+      which still names the installer's `<nvm dir>\.nodejs`, a stale shim
+      folder holding only `node.exe`, so the script swaps that entry for
+      `<tools_root>\.nodejs`. Globals go
+      in through each version's own `npm.cmd` with the same major-version
+      constraint rules as item 9, rather than by switching versions with
+      `nvm use` for each. Only the `default` version is made nvm's default
+      (`nvm use version <v>`, through shims, so no elevation), and only
+      when `nvm default --json` shows something else. nvm only creates a
+      global command's shim (`claude.exe`, ...) when the install goes through
+      its own npm proxy, which the per-version `npm.cmd` bypasses, so the
+      script then runs nvm's `utils\sync.exe reshim`. Corepack isn't enabled
+      (item 8 does on Unix).
+    - [`run_onchange_after_0030-windows-python.ps1.tmpl`](../run_onchange_after_0030-windows-python.ps1.tmpl)
+      embeds `pyenv-versions.txt` and `pip-packages.txt`. pyenv-win has no
+      winget package, so it is `git clone`d (Git is already a prerequisite)
+      to `<windows.tools_root>\pyenv` (default `C:\dev-tools\pyenv`) — the
+      layout pyenv-win's own installer uses under `~\.pyenv`, moved out of
+      the profile for the same backup reason, as is the pip cache
+      (`PIP_CACHE_DIR=<root>\cache\pip`) — with `PYENV`/`PYENV_ROOT`/`PYENV_HOME` and its `bin`+`shims`
+      `PATH` entries written as persistent user env vars. The `PATH` edit
+      goes through the registry directly, since
+      `[Environment]::SetEnvironmentVariable` would flatten other entries'
+      `%VAR%` references. Then `pyenv update` (only when something needs
+      installing), `pyenv install`, `pyenv global` for the `default`
+      version, and its `python -m pip install` per package, collecting
+      failures and exiting non-zero like item 12. It warns, but changes
+      nothing, if `python` would still resolve to the Windows App execution
+      alias stub or another install.
+
+    The manifests are embedded base64-encoded and the scripts are kept
+    ASCII-only, because chezmoi writes rendered scripts without a BOM and
+    Windows PowerShell 5.1 reads those as the ANSI code page. Each script
+    takes `-DryRun`, which prints the commands it would run instead;
+    [`tests/test-windows-tools.sh`](../tests/test-windows-tools.sh) uses it.
+    Native mode has no `update-all`: upgrades are `winget upgrade --id`,
+    `git pull` in `<root>\pyenv`, and manifest edits followed by `chezmoi apply`.
 
 30. **Non-interactive shells (`~/.zshenv`, `env.sh`, `~/.bash_env`)** —
     `~/.zshrc` is read only by interactive zsh, so an agent, `zsh script`,

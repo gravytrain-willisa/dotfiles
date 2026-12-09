@@ -1,0 +1,226 @@
+# Shared helpers for the native Windows provisioning scripts
+# (run_onchange_after_0028..0030). Included right after each script's
+# param([switch]$DryRun) block, which must stay the first statement.
+#
+# Keep this file ASCII-only: chezmoi writes rendered scripts without a BOM,
+# and Windows PowerShell 5.1 reads BOM-less scripts as the ANSI code page.
+# Manifests are embedded base64-encoded for the same reason.
+#
+# -DryRun prints every command that would change the machine ("DRYRUN: ...")
+# instead of running it; tests/test-windows-tools.sh relies on that.
+
+$ErrorActionPreference = 'Stop'
+
+function ConvertFrom-Base64Utf8 {
+    param([string]$Value)
+
+    return [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Value))
+}
+
+$homePath = ConvertFrom-Base64Utf8 '{{ .chezmoi.homeDir | b64enc }}'
+# windows.tools_root in .chezmoidata/dotfiles.yaml: Node/Python runtimes and
+# npm/pip caches live here, outside the user profile.
+$toolsRoot = (ConvertFrom-Base64Utf8 '{{ .windows.tools_root | b64enc }}').TrimEnd('\')
+
+# nvm-windows 2.x (winget AuthorSoftware.NVMWindows, publisher Author
+# Software) is the Node manager these scripts drive. Its installer puts
+# nvm.exe here per user, or under Program Files for all users. Only these
+# known locations count: an nvm.exe found on PATH could be the legacy 1.x.
+function Get-NvmWindowsPath {
+    foreach ($base in @($env:LOCALAPPDATA, $env:ProgramFiles)) {
+        if (-not $base) {
+            continue
+        }
+        $path = Join-Path $base 'Author Software\nvm\nvm.exe'
+        if (Test-Path -LiteralPath $path) {
+            return $path
+        }
+    }
+    return $null
+}
+
+# Legacy nvm-windows 1.x (winget CoreyButler.NVMforWindows) sets NVM_HOME to
+# its own folder. 2.x may set NVM_HOME too (2.0.1 from winget does), but
+# always to an "Author Software\nvm" folder, which 1.x never uses; nvm.exe
+# carries no file version to tell them apart. Running both would leave two
+# Node managers fighting over PATH, so 1.x's presence stops the Node setup.
+# Returns its folder if present.
+function Get-NvmWindows1Home {
+    $nvmHome = Get-EnvValue 'NVM_HOME'
+    if (-not $nvmHome -or -not (Test-Path -LiteralPath (Join-Path $nvmHome 'nvm.exe'))) {
+        return $null
+    }
+    if ($nvmHome.TrimEnd('\') -like '*\Author Software\nvm') {
+        return $null
+    }
+    return $nvmHome
+}
+
+function Get-NvmWindows1Message {
+    param([string]$NvmHome)
+
+    return "Legacy nvm-windows 1.x is installed at '$NvmHome' (NVM_HOME). These scripts use nvm-windows 2.x (winget AuthorSoftware.NVMWindows). Uninstall 1.x (README, Native Windows Git step 6, 'Starting over'), then open a new terminal and run chezmoi apply again."
+}
+
+function Initialize-Directory {
+    param([string]$Path)
+
+    if (Test-Path -LiteralPath $Path -PathType Container) {
+        return
+    }
+    if ($DryRun) {
+        Write-Output "DRYRUN: create directory $Path"
+        return
+    }
+    try {
+        New-Item -ItemType Directory -Path $Path -Force | Out-Null
+    }
+    catch {
+        throw "Could not create '$Path': $($_.Exception.Message) Set windows.tools_root in .chezmoidata/dotfiles.yaml to a folder you can create, then run chezmoi apply again."
+    }
+}
+
+# Same manifest rules as the Unix scripts: one entry per line, blank lines
+# and lines starting with # ignored. Value is the first field, Rest the
+# remaining whitespace-separated fields (markers/constraints).
+function Get-ManifestEntries {
+    param([string]$Text)
+
+    foreach ($line in ($Text -split "`r?`n")) {
+        $trimmed = $line.Trim()
+        if ($trimmed -eq '' -or $trimmed.StartsWith('#')) {
+            continue
+        }
+        $fields = @($trimmed -split '\s+')
+        [pscustomobject]@{
+            Value = $fields[0]
+            Rest  = @($fields | Select-Object -Skip 1)
+        }
+    }
+}
+
+function Invoke-Native {
+    param(
+        [string]$FilePath,
+        [string[]]$ArgumentList = @(),
+        [int[]]$AllowedExitCodes = @(0)
+    )
+
+    if ($DryRun) {
+        Write-Output ("DRYRUN: $FilePath " + ($ArgumentList -join ' ')).TrimEnd()
+        return
+    }
+    & $FilePath @ArgumentList
+    if ($AllowedExitCodes -notcontains $LASTEXITCODE) {
+        throw "'$FilePath $($ArgumentList -join ' ')' failed with exit code $LASTEXITCODE."
+    }
+}
+
+# Process value first, then User, then Machine: installers (winget, our own
+# Set-UserEnv) write the registry, which this already-running process never
+# sees in its own environment block.
+function Get-EnvValue {
+    param([string]$Name)
+
+    foreach ($target in @('Process', 'User', 'Machine')) {
+        $value = [Environment]::GetEnvironmentVariable($Name, $target)
+        if ($value) {
+            return $value
+        }
+    }
+    return $null
+}
+
+# Appends any Machine/User PATH entries this process doesn't have yet, so a
+# tool installed earlier in this apply is callable without a new terminal.
+function Update-SessionPath {
+    $parts = New-Object 'System.Collections.Generic.List[string]'
+    $sources = @(
+        $env:Path,
+        [Environment]::GetEnvironmentVariable('Path', 'Machine'),
+        [Environment]::GetEnvironmentVariable('Path', 'User')
+    )
+    foreach ($source in $sources) {
+        if (-not $source) {
+            continue
+        }
+        foreach ($entry in ($source -split ';')) {
+            if ($entry -and -not ($parts -contains $entry)) {
+                $parts.Add($entry)
+            }
+        }
+    }
+    $env:Path = $parts -join ';'
+}
+
+function Set-UserEnv {
+    param([string]$Name, [string]$Value)
+
+    if ([Environment]::GetEnvironmentVariable($Name, 'User') -cne $Value) {
+        if ($DryRun) {
+            Write-Output "DRYRUN: set user env $Name=$Value"
+            return
+        }
+        # Also broadcasts WM_SETTINGCHANGE, so new terminals see it (and any
+        # PATH change Add-UserPathEntries made just before).
+        [Environment]::SetEnvironmentVariable($Name, $Value, 'User')
+    }
+    Set-Item -Path "env:$Name" -Value $Value
+}
+
+# Prepends entries to the User PATH through the registry directly rather
+# than [Environment]::SetEnvironmentVariable: that API reads PATH expanded
+# and writes it back as REG_SZ, permanently flattening entries such as
+# %USERPROFILE%\... that other installers wrote. Call Set-UserEnv afterwards
+# so the change is broadcast.
+function Add-UserPathEntries {
+    param([string[]]$Entries)
+
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+    try {
+        $raw = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $existing = @($raw -split ';' | Where-Object { $_ })
+        $existingExpanded = @($existing | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') })
+        $missing = @($Entries | Where-Object { $existingExpanded -notcontains $_.TrimEnd('\') })
+        if ($missing.Count -eq 0) {
+            return
+        }
+        if ($DryRun) {
+            Write-Output ('DRYRUN: prepend to user PATH ' + ($missing -join ';'))
+            return
+        }
+        $key.SetValue('Path', (($missing + $existing) -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)
+        Write-Output ('Added to user PATH: ' + ($missing -join ';'))
+    }
+    finally {
+        $key.Close()
+    }
+}
+
+# Removes entries (compared expanded, case-insensitively, ignoring a trailing
+# backslash) from the User PATH, through the registry for the same reason as
+# Add-UserPathEntries. Call Set-UserEnv afterwards so the change is broadcast.
+function Remove-UserPathEntries {
+    param([string[]]$Entries)
+
+    $targets = @($Entries | ForEach-Object { $_.TrimEnd('\') })
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+    try {
+        $raw = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $existing = @($raw -split ';' | Where-Object { $_ })
+        $kept = @($existing | Where-Object { $targets -notcontains [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') })
+        if ($kept.Count -eq $existing.Count) {
+            return
+        }
+        $removed = @($existing | Where-Object { $kept -notcontains $_ })
+        if ($DryRun) {
+            Write-Output ('DRYRUN: remove from user PATH ' + ($removed -join ';'))
+            return
+        }
+        $key.SetValue('Path', ($kept -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)
+        Write-Output ('Removed from user PATH: ' + ($removed -join ';'))
+    }
+    finally {
+        $key.Close()
+    }
+}

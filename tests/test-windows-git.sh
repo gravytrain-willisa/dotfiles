@@ -41,18 +41,20 @@ case "$dry_run_output" in
     *.zshrc*|*.bash_env*|*.zprofile*) printf 'Windows dry-run selected an unrelated Unix dotfile:\n%s\n' "$dry_run_output" >&2; exit 1 ;;
 esac
 windows_scripts="$(chezmoi --source="$root" --destination="$tmp/destination" --override-data "$signed_override" managed --include=scripts)"
-test "$windows_scripts" = '0027-windows-git.ps1' || { printf 'Unexpected Windows scripts:\n%s\n' "$windows_scripts" >&2; exit 1; }
+test "$windows_scripts" = $'0027-windows-git.ps1\n0028-windows-cli-tools.ps1\n0029-windows-node.ps1\n0030-windows-python.ps1' || { printf 'Unexpected Windows scripts:\n%s\n' "$windows_scripts" >&2; exit 1; }
 windows_files="$(chezmoi --source="$root" --destination="$tmp/destination" --override-data "$signed_override" managed --include=files)"
 test "$windows_files" = $'.config/git/windows-refresh.ps1\n.config/git/windows-wsl.gitconfig\n.gitconfig' || { printf 'Unexpected Windows files:\n%s\n' "$windows_files" >&2; exit 1; }
 for platform in linux darwin; do
     scripts="$(chezmoi --source="$root" --destination="$tmp/destination" --override-data "{\"chezmoi\":{\"os\":\"$platform\"}}" managed --include=scripts)"
     case "$scripts" in
-        *0027-windows-git.ps1*) printf '%s unexpectedly manages the Windows refresh hook\n' "$platform" >&2; exit 1 ;;
+        *0027-windows-git.ps1*|*0028-windows-cli-tools.ps1*|*0029-windows-node.ps1*|*0030-windows-python.ps1*) printf '%s unexpectedly manages a native Windows script\n' "$platform" >&2; exit 1 ;;
     esac
-    files="$(chezmoi --source="$root" --destination="$tmp/destination" --override-data "{\"chezmoi\":{\"os\":\"$platform\"}}" managed --include=files)"
+    files="$(chezmoi --source="$root" --destination="$tmp/destination" --override-data "{\"chezmoi\":{\"os\":\"$platform\"}}" managed --include=files,dirs)"
     case "$files" in
         *.config/git/windows-refresh.ps1*|*.config/git/windows-wsl.gitconfig*) printf '%s unexpectedly manages a Windows Git config file\n' "$platform" >&2; exit 1 ;;
     esac
+    repo_only="$(printf '%s\n' "$files" | grep -E '^(README\.md|CLAUDE\.md|AGENTS\.md|dotfiles\.iml|docs(/|$)|tests(/|$))' || true)"
+    test -z "$repo_only" || { printf '%s unexpectedly manages repo-only files:\n%s\n' "$platform" "$repo_only" >&2; exit 1; }
 done
 
 git config --file "$tmp/windows.gitconfig" --list >/dev/null

@@ -734,14 +734,14 @@ update-all() {
   # confirmed drifting out of sync in practice (aws-cli 2.36.17 on the
   # Windows side vs 2.36.40 in WSL). Deliberately scoped to just the IDs
   # this repo installs, not `winget upgrade --all`, which would also
-  # upgrade unrelated Windows apps the user installed themselves. Keep
-  # this list in sync with the two install scripts above if a new winget
-  # package is ever added there. `winget upgrade --id` exits non-zero
+  # upgrade unrelated Windows apps the user installed themselves. The
+  # AWS/1Password IDs come from winget.aws_packages in
+  # .chezmoidata/dotfiles.yaml; Starship is 0019's alone. `winget upgrade --id` exits non-zero
   # when a package is already current or not installed — `|| true` so
   # one skip/no-op doesn't stop the rest of update-all.
   if command -v winget.exe >/dev/null 2>&1; then
     echo "==> winget upgrade (Windows-side CLIs)" >&2
-    for id in Starship.Starship ByteNess.AWSVault Amazon.AWSCLI Amazon.SAM-CLI AgileBits.1Password.CLI; do
+    for id in Starship.Starship{{ range .winget.aws_packages }} {{ .id }}{{ end }}; do
       winget.exe upgrade --id "$id" -e --silent \
         --accept-package-agreements --accept-source-agreements || true
     done

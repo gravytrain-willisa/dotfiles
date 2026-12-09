@@ -28,6 +28,35 @@ git:
 aws:
   default_region: eu-west-2
 
+# Native Windows mode only: where nvm-windows keeps Node versions (with
+# their npm globals), where pyenv-win and its Python versions live, and the
+# npm/pip download caches (<root>\nodejs, <root>\pyenv, <root>\cache).
+# Outside %USERPROFILE% on purpose: these are large and made of many small
+# files, so they shouldn't ride along in profile backups. Must be a folder
+# your user can create without admin (Windows allows that at C:\ by default).
+windows:
+  tools_root: 'C:\dev-tools'
+
+# Windows-native AWS/1Password CLIs installed via winget — the single list
+# read by run_once_0015-install-aws-vault.sh.tmpl (WSL, through interop),
+# run_onchange_0028-windows-cli-tools.ps1.tmpl (native Windows) and the
+# WSL-only winget upgrade loop in update-all (dot_zshrc.tmpl). `exe` is the
+# command whose presence means "already installed".
+winget:
+  aws_packages:
+    - id: ByteNess.AWSVault
+      exe: aws-vault.exe
+      name: aws-vault
+    - id: Amazon.AWSCLI
+      exe: aws.exe
+      name: AWS CLI
+    - id: Amazon.SAM-CLI
+      exe: sam.exe
+      name: AWS SAM CLI
+    - id: AgileBits.1Password.CLI
+      exe: op.exe
+      name: 1Password CLI
+
 # How long `op-login` and `aws-login` caches and `ssh-login` keys are kept
 # before the next login re-queries 1Password (see
 # DOTFILES_CACHE_TTL in dot_zshrc.tmpl). Keep <= 12: that's how long the

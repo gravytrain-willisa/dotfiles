@@ -11,8 +11,14 @@
 !.config/git/windows-refresh.ps1
 !.config/git/windows-wsl.gitconfig
 !0027-windows-git.ps1
+!0028-windows-cli-tools.ps1
+!0029-windows-node.ps1
+!0030-windows-python.ps1
 {{- else }}
 0027-windows-git.ps1
+0028-windows-cli-tools.ps1
+0029-windows-node.ps1
+0030-windows-python.ps1
 .config/git/windows-refresh.ps1
 .config/git/windows-wsl.gitconfig
 {{- if not (and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower))) }}
@@ -23,5 +29,12 @@
 {{- if ne .chezmoi.os "darwin" }}
 .zprofile
 {{- end }}
+{{- /* Repo-only files: documentation and IDE project file, not dotfiles.
+       Windows ignores them through its catch-all `*` above. */}}
+README.md
+CLAUDE.md
+AGENTS.md
+docs
+dotfiles.iml
 tests
 {{- end }}

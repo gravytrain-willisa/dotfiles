@@ -42,41 +42,25 @@ fi
 
 {{- else if and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower)) }}
 
+# Package IDs come from winget.aws_packages in .chezmoidata/dotfiles.yaml,
+# the same list update-all upgrades and native Windows mode installs.
+# op.exe is needed to look up a vault's UUID for AWS_VAULT_OP_VAULT_ID
+# (op-desktop requires one explicitly, see README).
 if command -v winget.exe >/dev/null 2>&1; then
-  if ! command -v aws-vault.exe >/dev/null 2>&1; then
-    winget.exe install --id ByteNess.AWSVault -e --silent \
+{{- range .winget.aws_packages }}
+  if ! command -v {{ .exe }} >/dev/null 2>&1; then
+    winget.exe install --id {{ .id }} -e --silent \
       --accept-package-agreements --accept-source-agreements
-    echo "aws-vault installed via winget — if 'aws-vault.exe' isn't found in a" >&2
+    echo "{{ .name }} installed via winget — if '{{ .exe }}' isn't found in a" >&2
     echo "new shell, restart WSL (run 'wsl --shutdown' from Windows, then" >&2
     echo "reopen) to pick up the updated Windows PATH." >&2
   fi
-  if ! command -v aws.exe >/dev/null 2>&1; then
-    winget.exe install --id Amazon.AWSCLI -e --silent \
-      --accept-package-agreements --accept-source-agreements
-    echo "AWS CLI installed via winget — if 'aws.exe' isn't found in a new" >&2
-    echo "shell, restart WSL (run 'wsl --shutdown' from Windows, then" >&2
-    echo "reopen) to pick up the updated Windows PATH." >&2
-  fi
-  if ! command -v sam.exe >/dev/null 2>&1; then
-    winget.exe install --id Amazon.SAM-CLI -e --silent \
-      --accept-package-agreements --accept-source-agreements
-    echo "AWS SAM CLI installed via winget — if 'sam.exe' isn't found in a new" >&2
-    echo "shell, restart WSL (run 'wsl --shutdown' from Windows, then" >&2
-    echo "reopen) to pick up the updated Windows PATH." >&2
-  fi
-  if ! command -v op.exe >/dev/null 2>&1; then
-    winget.exe install --id AgileBits.1Password.CLI -e --silent \
-      --accept-package-agreements --accept-source-agreements
-    echo "1Password CLI installed via winget — needed to look up a vault's" >&2
-    echo "UUID for AWS_VAULT_OP_VAULT_ID (op-desktop requires one explicitly," >&2
-    echo "see README). If 'op.exe' isn't found in a new shell, restart WSL." >&2
-  fi
+{{- end }}
 else
-  echo "winget.exe not found on PATH — install these manually on the" >&2
-  echo "Windows side: winget install --id ByteNess.AWSVault -e" >&2
-  echo "             winget install --id Amazon.AWSCLI -e" >&2
-  echo "             winget install --id Amazon.SAM-CLI -e" >&2
-  echo "             winget install --id AgileBits.1Password.CLI -e" >&2
+  echo "winget.exe not found on PATH — install these manually on the Windows side:" >&2
+{{- range .winget.aws_packages }}
+  echo "  winget install --id {{ .id }} -e" >&2
+{{- end }}
 fi
 
 {{- end }}

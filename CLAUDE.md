@@ -4,13 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this repo is
 
-A [chezmoi](https://www.chezmoi.io/) source repo that provisions a full dev environment on macOS and WSL2 Ubuntu, plus a Git-only native Windows mode (`gravytrain-willisa/dotfiles`). There is no application code or build; tests live under `tests/`, and changes should be validated with the relevant test plus chezmoi template rendering.
+A [chezmoi](https://www.chezmoi.io/) source repo that provisions a full dev environment on macOS and WSL2 Ubuntu, plus a lighter native Windows mode — Git configuration, the AWS/1Password CLIs, nvm-windows and pyenv-win (`gravytrain-willisa/dotfiles`). There is no application code or build; tests live under `tests/`, and changes should be validated with the relevant test plus chezmoi template rendering.
 
-The full development environment is intended for WSL2/macOS, not native Windows; Windows support is limited to Git configuration. Avoid keeping WSL project checkouts under `/mnt/c/...` long-term — see the "Notes" section of [README.md](README.md).
+The full development environment is intended for WSL2/macOS, not native Windows; native Windows support is limited to Git configuration plus the AWS/1Password CLIs, Node (nvm-windows) and Python (pyenv-win), driven by the same manifests — no login functions, no other packages. Those runtimes and the npm/pip caches live under `windows.tools_root` (`.chezmoidata/dotfiles.yaml`, default `C:\dev-tools`), deliberately outside the user profile so profile backups stay small. Avoid keeping WSL project checkouts under `/mnt/c/...` long-term — see the "Notes" section of [README.md](README.md).
 
 ## Commands
 
-A native Windows Git-only setup requires Git for Windows and chezmoi to be installed in Windows; the full provisioning setup runs in WSL2 or macOS. WSL2 can also render and verify a template edit from a Windows-side checkout without applying it — side-effect-free, doesn't touch the user's real config:
+A native Windows setup requires Git for Windows and chezmoi to be installed in Windows; the full provisioning setup runs in WSL2 or macOS. WSL2 can also render and verify a template edit from a Windows-side checkout without applying it — side-effect-free, doesn't touch the user's real config:
 
 ```bash
 wsl.exe -e bash -lc 'chezmoi --source=/mnt/c/path/to/dotfiles execute-template < some-file.tmpl'
@@ -72,7 +72,7 @@ chezmoi's filename prefixes are load-bearing, not decorative:
 
 ### Scripts must stay bash 3.2-compatible
 
-Every Unix shell script here starts `#!/bin/bash` — an absolute path, deliberately. `#!/usr/bin/env bash` would break the bootstrap, since `run_once_before_0000-configure-sudo-timeout` and `run_once_before_0001-install-zsh` run before Homebrew exists. Native Windows Git-only mode also has a PowerShell refresh hook (`run_after_0027-windows-git.ps1.tmpl`); don't apply the Bash constraint to that script.
+Every Unix shell script here starts `#!/bin/bash` — an absolute path, deliberately. `#!/usr/bin/env bash` would break the bootstrap, since `run_once_before_0000-configure-sudo-timeout` and `run_once_before_0001-install-zsh` run before Homebrew exists. Native Windows mode's PowerShell scripts (`run_after_0027-windows-git.ps1.tmpl` and `run_onchange_after_0028`–`0030-*.ps1.tmpl`, plus their shared `.chezmoitemplates/windows-provision.ps1.tmpl`) are exempt from the Bash constraint — but they must run under Windows PowerShell 5.1 (no `??`, ternaries or `-AsHashtable`), stay ASCII-only (chezmoi writes them without a BOM, and 5.1 then reads them as ANSI), and keep `param([switch]$DryRun)` as their first line; `tests/test-windows-tools.sh` checks all of that.
 
 On macOS that means **bash 3.2.57 (2007)**, the last GPLv2 release, which is what Apple still ships. `/bin/bash` is on the read-only signed system volume and cannot be replaced; `bash` in `brew-packages.txt` installs to `/opt/homebrew/bin/bash` and does **not** change what these scripts run under. So the lowest common denominator is 3.2, not whatever `bash --version` reports in your WSL shell.
 
@@ -93,7 +93,9 @@ Several manifests share a convention worth knowing before editing them:
 
 ### Every `winget.exe install --id X` needs a matching upgrade entry
 
-Some Windows-native binaries (`aws-vault.exe`, `aws.exe`, `op.exe`, `starship.exe`) are installed via `winget.exe install --id ...` in `run_once_0015-install-aws-vault.sh.tmpl` and `run_once_0019-configure-powershell-profile.sh.tmpl`, invoked from WSL through interop. These live entirely outside WSL's own package managers, so `update-all`'s `brew`/`apt`/npm/SDKMAN steps never touch them — the only thing that upgrades them is the WSL-only winget loop in `update-all` (`dot_zshrc.tmpl`), which hardcodes the same package IDs. Any script that adds a new `winget.exe install --id X` must add that same `X` to that loop in the same change, or `update-all` will silently never refresh it.
+Some Windows-native binaries (`aws-vault.exe`, `aws.exe`, `sam.exe`, `op.exe`, `starship.exe`) are installed via `winget.exe install --id ...` in `run_once_0015-install-aws-vault.sh.tmpl` and `run_once_0019-configure-powershell-profile.sh.tmpl`, invoked from WSL through interop. These live entirely outside WSL's own package managers, so `update-all`'s `brew`/`apt`/npm/SDKMAN steps never touch them — the only thing that upgrades them is the WSL-only winget loop in `update-all` (`dot_zshrc.tmpl`).
+
+The AWS/1Password IDs live in one list, `winget.aws_packages` in `.chezmoidata/dotfiles.yaml`, which `0015`, the `update-all` loop and the native Windows `run_onchange_after_0028-windows-cli-tools.ps1.tmpl` all `range` over — add an AWS/1Password-style CLI there and all three pick it up. Starship (only `0019`) is still hardcoded in the loop, and nvm-windows 2.x (`AuthorSoftware.NVMWindows`; only `0028`, native Windows; native mode has no `update-all`) is hardcoded in `0028`. Any *other* script that adds a new `winget.exe install --id X` on WSL must add that same `X` to the loop in the same change, or `update-all` will silently never refresh it.
 
 ### The AWS credential/auth chain (`dot_zshrc.tmpl`)
 
