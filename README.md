@@ -7,6 +7,8 @@ lighter native Windows mode (Git, AWS/1Password CLIs, Node and Python). GitHub a
 It provisions:
 - zsh + oh-my-zsh + starship
 - Homebrew/Linuxbrew packages
+- Desktop apps (Docker Desktop, 1Password, JetBrains Toolbox, VS Code; WSL
+  itself on native Windows) through Homebrew casks or winget
 - SDKMAN Java/Gradle/Maven
 - nvm Node versions and global npm tools
 - pyenv Python versions and pip tools
@@ -45,8 +47,9 @@ day-to-day path: install, customize, common commands, and troubleshooting.
 - `curl` and `git` available for the macOS/WSL quick start; native Windows
   requires Git for Windows and chezmoi to be installed before its
   bootstrap.
-- Optional but expected: Docker Desktop and the 1Password desktop app (see
-  the manual checklist below for what each unlocks).
+- Docker Desktop, the 1Password app, JetBrains Toolbox and VS Code are
+  installed for you (`desktop_apps`, see "How to customize"); their first
+  launch and settings are in the manual checklist below.
 
 ## Quick start
 
@@ -57,6 +60,9 @@ sh -c "$(curl -fsLS get.chezmoi.io)" -- -b "$HOME/.local/bin" init --apply gravy
 ```
 
 For setup on native Windows, follow [Native Windows Git](#native-windows-git).
+On a fresh Windows PC, do that first: its step 6 also installs WSL and the
+Ubuntu distribution (`windows.wsl_distro`). Then open that distribution once
+to create your Linux user, and run the command above inside it.
 
 That single command runs every automatable setup step — it pulls the repo
 and runs the chezmoi scripts in order, including getting itself and `zsh`
@@ -100,7 +106,8 @@ Chezmoi can't do these for you. Item numbers below refer to
 | Step | Action |
 |---|---|
 | Windows Terminal | Settings → Startup → Default profile → your WSL Ubuntu distro (item 5, "Terminal prompt") |
-| Docker | Install Docker Desktop and enable WSL2 integration, if you want Docker image pulls (item 14, "Docker images") |
+| Docker | Docker Desktop is installed for you (item 32, "Desktop apps"): launch it once, accept its terms, and enable WSL2 integration for your distro, if you want Docker image pulls (item 14, "Docker images") |
+| 1Password app | Installed for you (item 32, "Desktop apps"): sign in once before the 1Password steps below |
 | 1Password SSH Agent | 1Password → Settings → Developer → **Use the SSH Agent** (item 15, "1Password SSH agent") |
 | Windows `ssh-agent` service | Must be **Stopped and Disabled**, or it owns the `openssh-ssh-agent` pipe instead of 1Password (item 15, "1Password SSH agent"). Check from WSL: `powershell.exe -NoProfile -Command "Get-Service ssh-agent \| Format-List Name,Status,StartType"` — want `Stopped` / `Disabled` (Windows' default). If not, in an **Administrator** PowerShell: `Stop-Service ssh-agent; Set-Service ssh-agent -StartupType Disabled`, then toggle 1Password's "Use the SSH Agent" off and on. Verify with `ssh-add.exe -l` from WSL |
 | 1Password Windows Hello | 1Password → Settings → Security → **Unlock using Windows Hello** — required before the CLI integration toggle works (item 17, "aws-vault") |
@@ -113,7 +120,8 @@ Chezmoi can't do these for you. Item numbers below refer to
 
 | Step | Action |
 |---|---|
-| Docker | Install Docker Desktop, if you want Docker image pulls (item 14, "Docker images") |
+| Docker | Docker Desktop is installed for you as a cask (item 32, "Desktop apps"): launch it once and accept its terms, if you want Docker image pulls (item 14, "Docker images") |
+| 1Password app | Installed for you as a cask (item 32, "Desktop apps"): sign in once before the 1Password steps below |
 | 1Password SSH Agent | 1Password → Settings → Developer → **Use the SSH Agent** (item 15, "1Password SSH agent") |
 | 1Password CLI integration | 1Password → Settings → Developer → **Integrate with 1Password CLI** — required for `op-login` and 1Password-backed `aws-vault` (item 17, "aws-vault") |
 | aws-vault env vars | Set `1password.op_vault_id`/`1password.op_account_id` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml), then `chezmoi apply` — required before `aws-vault`/`aws-login` work at all, same as WSL (item 17, "aws-vault"). `op_account_id` also pins the `op` CLI (`OP_ACCOUNT`) to that account when you have several signed in |
@@ -135,7 +143,7 @@ Chezmoi can't do these for you. Item numbers below refer to
 | `chezmoi diff` | Preview what `chezmoi apply` would change — renders every template, runs no scripts |
 | `chezmoi apply -v` | Apply for real, printing each script's output |
 | `chezmoi update` | `git pull` the source dir *then* `chezmoi apply` — use this, not plain `apply`, to pick up changes made/pushed since the source dir was last cloned |
-| `update-all` | Update chezmoi, brew/apt, Node patch versions, npm globals, SDKMAN metadata, Python patch versions with pip and the `pip-packages.txt` packages, the winget-installed Windows CLIs (WSL only), and the JRebel agent (WSL only) in one go (runs `chezmoi update`, so it also pulls). On native Windows, `update-all` in PowerShell or cmd does the Windows equivalent: `chezmoi update`, the winget CLIs and nvm-windows, Node patches and npm globals, pyenv-win, and Python patches with pip and the `pip-packages.txt` packages |
+| `update-all` | Update chezmoi, brew/apt, Node patch versions, npm globals, SDKMAN metadata, Python patch versions with pip and the `pip-packages.txt` packages, the winget-installed Windows CLIs and desktop apps (WSL only), and the JRebel agent (WSL only) in one go (runs `chezmoi update`, so it also pulls). On native Windows, `update-all` in PowerShell or cmd does the Windows equivalent: `chezmoi update`, the winget CLIs, desktop apps and nvm-windows, Node patches and npm globals, pyenv-win, and Python patches with pip and the `pip-packages.txt` packages |
 | `update-node [--all]` | Install the newest patch of the default Node version (`--all`: every version in `nvm-versions.txt`), carrying over its global npm packages and pinning `nvm alias default` to the exact patch. `nvm install 24` alone never upgrades an installed 24.x |
 | `update-python [--all]` | Refresh pyenv's list of releases, then install the newest patch of the default Python version (`--all`: every line in `pyenv-versions.txt`; exact lines like `3.14.7` stay put), upgrade pip in it, point `pyenv global` at it and upgrade the `pip-packages.txt` packages there |
 | `link-major-versions` | Refresh the `~/.local/share/dotfiles/versions/{node,python,java}/<major>` symlinks (e.g. `node/24` → newest installed 24.x). nvm/pyenv/SDKMAN make no such link themselves. Runs automatically on every `chezmoi apply` and in `update-all` |
@@ -206,6 +214,8 @@ than the one you're already editing).
 | Global pip packages (also native Windows) | [`dot_config/dotfiles/pip-packages.txt`](dot_config/dotfiles/pip-packages.txt) |
 | Where native Windows keeps Node/Python runtimes and npm/pip caches (outside the user profile, default `C:\dev-tools`) | `windows.tools_root` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
 | Windows-native AWS/1Password CLIs installed via winget (WSL and native Windows), and upgraded by `update-all` (both) | `winget.aws_packages` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
+| Desktop apps: a Homebrew `cask` (macOS) and/or a `winget` ID (Windows, from WSL and native mode) per app; leave either out to skip that platform. Use the standard winget ID or cask, never a Microsoft Store or Mac App Store one (the stores are expected to be locked down by Intune). Uninstall a store-installed copy first, or a second copy appears | `desktop_apps` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
+| The WSL distribution native Windows mode installs | `windows.wsl_distro` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
 | Docker images to pull | [`dot_config/dotfiles/docker-images.txt`](dot_config/dotfiles/docker-images.txt) |
 | Repos to clone into `~/projects` | [`dot_config/dotfiles/git-repos.txt`](dot_config/dotfiles/git-repos.txt) |
 | Beanstalk → GitHub migration pairs | [`dot_config/dotfiles/beanstalk-github-migrations.txt`](dot_config/dotfiles/beanstalk-github-migrations.txt) |
@@ -304,7 +314,7 @@ key, session or when locked, despite the four-hour remembered-approval setting.
 ### Native Windows Git
 
 This repo has a **lighter native Windows mode**: Git configuration, plus the
-AWS/1Password CLIs, nvm-windows and pyenv-win (step 6). It does not provision
+AWS/1Password CLIs, nvm-windows, pyenv-win, the desktop apps and WSL (step 6). It does not provision
 other Windows dotfiles, the shell login functions (`aws-login`, `op-login`,
 ...), or the rest of the Unix package setup. One Git global config serves
 PowerShell and CMD (and Git clients such as TortoiseGit), independently of WSL
@@ -351,7 +361,7 @@ win="$(wslpath -u "$(cd /mnt/c && cmd.exe /c 'echo %USERPROFILE%' | tr -d '\r')"
 ```
 
 ```bash
-out=/mnt/c/Users/Public/dotfiles-native-test; mkdir -p "$out"; for s in 0028-windows-cli-tools 0029-windows-node 0030-windows-python; do chezmoi --source="$PWD" --override-data "$data" execute-template < "run_onchange_after_$s.ps1.tmpl" > "$out/$s.ps1"; done
+out=/mnt/c/Users/Public/dotfiles-native-test; mkdir -p "$out"; for s in 0028-windows-cli-tools 0029-windows-node 0030-windows-python 0032-windows-desktop-apps; do chezmoi --source="$PWD" --override-data "$data" execute-template < "run_onchange_after_$s.ps1.tmpl" > "$out/$s.ps1"; done
 ```
 
 `update-all` (end of step 6) can be installed the same way: render it into
@@ -538,8 +548,8 @@ Review the managed targets and rendered diff:
 
 Expect `.gitconfig`, `.config/git/windows-refresh.ps1`,
 `.config/git/windows-wsl.gitconfig`, the `0027-windows-git.ps1` hook, and the
-`0028-windows-cli-tools.ps1`, `0029-windows-node.ps1` and
-`0030-windows-python.ps1` install scripts (step 6), with no Unix provisioning. The diff does not show all files generated by the hook.
+`0028-windows-cli-tools.ps1`, `0029-windows-node.ps1`,
+`0030-windows-python.ps1` and `0032-windows-desktop-apps.ps1` install scripts (step 6), with no Unix provisioning. The diff does not show all files generated by the hook.
 Do not apply unless the targets and changes are expected.
 
 #### 4. Apply and refresh
@@ -624,9 +634,9 @@ were not covered by the `git.exe` tests; use the
 [manual TortoiseGit checklist](docs/windows-git-testing.md#tortoisegit-manual-check)
 before relying on it for WSL repositories.
 
-#### 6. CLI tools, Node and Python
+#### 6. CLI tools, Node, Python, desktop apps and WSL
 
-The same apply also runs three install scripts. They only add what is missing,
+The same apply also runs four install scripts. They only add what is missing,
 and re-run when the list or manifest they embed changes:
 
 | Script | Installs | Driven by |
@@ -634,6 +644,7 @@ and re-run when the list or manifest they embed changes:
 | `0028-windows-cli-tools.ps1` | aws-vault, AWS CLI, SAM CLI, 1Password CLI and nvm-windows 2.x (`AuthorSoftware.NVMWindows`), via `winget` | `winget.aws_packages` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
 | `0029-windows-node.ps1` | Each Node version (a bare major such as `26` means its newest release) under `C:\dev-tools\nodejs` (nvm-windows' `root` setting), its npm globals, then makes the `default` version nvm's default | [`nvm-versions.txt`](dot_config/dotfiles/nvm-versions.txt), [`node-globals.txt`](dot_config/dotfiles/node-globals.txt) |
 | `0030-windows-python.ps1` | pyenv-win (cloned to `C:\dev-tools\pyenv`), each Python version, `pyenv global` for the `default` one, and the pip packages into it | [`pyenv-versions.txt`](dot_config/dotfiles/pyenv-versions.txt), [`pip-packages.txt`](dot_config/dotfiles/pip-packages.txt) |
+| `0032-windows-desktop-apps.ps1` | WSL, Docker Desktop, 1Password, JetBrains Toolbox and VS Code via `winget` (skipping any `winget list` already finds), then the WSL distribution (`wsl --install -d <distro> --no-launch`) if it isn't there | `desktop_apps` and `windows.wsl_distro` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
 
 Node versions, pyenv-win with its Python versions, and the npm/pip download
 caches (`npm_config_cache`, `PIP_CACHE_DIR`) all live under `C:\dev-tools`,
@@ -647,7 +658,10 @@ and the other global commands run through shims in `C:\dev-tools\.shim`, so
 `0029` puts `C:\dev-tools\.nodejs` on your user `PATH` in place of the
 installer's `...\Author Software\nvm\.nodejs`.
 
-Expect UAC prompts from winget installers. nvm-windows 2.x switches versions
+Expect UAC prompts from winget installers. Enabling WSL can need a Windows
+restart: `0032` then warns rather than fails, and the next apply installs the
+distribution. After that, open it once from the Start menu to create your
+Linux user, and follow the [Quick start](#quick-start) inside it. nvm-windows 2.x switches versions
 through shims, so setting the default needs no elevation. If the first apply
 stops at `0029` because nvm-windows can't be found yet, open a new PowerShell
 window and apply again. If a legacy nvm-windows **1.x** is installed
@@ -679,7 +693,7 @@ To update everything later, run `update-all` in PowerShell or cmd
 starts `~\.config\dotfiles\update-all.ps1` with `-ExecutionPolicy Bypass`).
 Like the zsh version, it runs `chezmoi update` (through WSL's chezmoi if
 Smart App Control blocks `chezmoi.exe`; see the note under step 1), then `winget upgrade` for each
-package above (only those IDs, never `--all`), installs the newest patch of
+package and desktop app above (only those IDs, never `--all`), installs the newest patch of
 each Node version in `nvm-versions.txt` with its globals and makes the
 `default` one nvm's default, applies minor/patch npm-global updates with
 `npm-check-updates` (major ones are listed for you to apply), and pulls
@@ -1248,6 +1262,8 @@ Install scripts, in execution order (see docs/setup-sequence.md)
   run_onchange_after_0028-windows-cli-tools.ps1.tmpl    (Windows only: AWS/1Password CLIs + nvm-windows via winget)
   run_onchange_after_0029-windows-node.ps1.tmpl         (Windows only: nvm-windows versions + npm globals)
   run_onchange_after_0030-windows-python.ps1.tmpl       (Windows only: pyenv-win, Python versions + pip packages)
+  run_onchange_after_0031-desktop-apps.sh.tmpl          (macOS: casks; WSL: winget; desktop_apps)
+  run_onchange_after_0032-windows-desktop-apps.ps1.tmpl (Windows only: desktop_apps + the WSL distro via winget/wsl)
 ```
 
 ## WSL2 disk space management (Windows side, manual)
