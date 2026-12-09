@@ -9,6 +9,8 @@ param([switch]$DryRun, [switch]$SkipChezmoiUpdate)
 # 1. chezmoi update (pull + apply), then re-launch this script, freshly
 #    applied, with -SkipChezmoiUpdate, so the steps below use the new
 #    manifests (the zsh version's closing `exec zsh`, moved up front).
+#    Where Smart App Control blocks chezmoi.exe, this step is skipped with
+#    a warning (see README, "Native Windows Git").
 # 2. winget upgrade, scoped to the IDs this repo installs
 #    (winget.aws_packages plus nvm-windows 2.x), never `--all`.
 # 3. Node: the newest patch of each nvm-versions.txt line, with its
@@ -73,7 +75,19 @@ if (-not $SkipChezmoiUpdate) {
         if (-not $chezmoi) {
             throw 'chezmoi.exe was not found on PATH.'
         }
-        Invoke-Native $chezmoi @('update')
+        try {
+            Invoke-Native $chezmoi @('update')
+        }
+        catch [System.Management.Automation.ApplicationFailedException] {
+            # Smart App Control (or another Application Control policy)
+            # refuses the unsigned chezmoi.exe outright. Expected on such a
+            # machine, where this script was installed from WSL (README,
+            # "Native Windows Git"), so not counted as a failure.
+            if ($_.Exception.Message -notlike '*Application Control policy*') {
+                throw
+            }
+            Write-Warning 'chezmoi.exe is blocked by Smart App Control - skipping chezmoi update. To pick up dotfiles changes, re-install update-all from WSL (README, "Native Windows Git").'
+        }
     }
     if ($script:failures.Count -gt 0) {
         $chezmoiFailed = $true

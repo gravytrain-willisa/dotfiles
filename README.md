@@ -341,6 +341,18 @@ folder with your own):
 out=/mnt/c/Users/Public/dotfiles-native-test; mkdir -p "$out"; for s in 0028-windows-cli-tools 0029-windows-node 0030-windows-python; do chezmoi --source="$PWD" --override-data '{"chezmoi":{"os":"windows","homeDir":"C:/Users/<you>"}}' execute-template < "run_onchange_after_$s.ps1.tmpl" > "$out/$s.ps1"; done
 ```
 
+`update-all` (end of step 6) can be installed the same way: render it into
+place and copy its launcher (same home folder as above), then run `0028` as
+above, which puts `~\.local\bin` on your user `PATH`:
+
+```bash
+win=/mnt/c/Users/<you>; mkdir -p "$win/.config/dotfiles" "$win/.local/bin"; chezmoi --source="$PWD" --override-data '{"chezmoi":{"os":"windows","homeDir":"C:/Users/<you>"}}' execute-template < dot_config/dotfiles/update-all.ps1.tmpl > "$win/.config/dotfiles/update-all.ps1"; cp dot_local/bin/update-all.cmd "$win/.local/bin/"
+```
+
+Its `chezmoi update` step is then skipped with a warning (not counted as a
+failure) and the rest runs as usual. It can't update its own copy, so re-run
+this after pulling changes to the repo in WSL.
+
 Open a new PowerShell window. Git for Windows must be 2.46.0 or newer.
 Windows OpenSSH must be 8.2 or newer with `ssh-keygen -Y` support for SSH
 signing. Set `$chezmoi` to the installed executable so the commands below also
