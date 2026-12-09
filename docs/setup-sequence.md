@@ -1755,6 +1755,10 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     failed. The Node helpers it shares with `0029` (version resolution,
     constraint matching, global installs, setting the default) live in
     `windows-provision.ps1.tmpl`, and it takes `-DryRun` like the scripts.
+    Where Smart App Control blocks the unsigned `chezmoi.exe`, the
+    `chezmoi update` step is skipped with a warning rather than counted as a
+    failure; such a machine installs `update-all` by rendering it from WSL
+    (README, "Native Windows Git").
 
 30. **Non-interactive shells (`~/.zshenv`, `env.sh`, `~/.bash_env`)** —
     `~/.zshrc` is read only by interactive zsh, so an agent, `zsh script`,

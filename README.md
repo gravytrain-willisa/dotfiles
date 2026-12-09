@@ -334,12 +334,33 @@ winget install --id twpayne.chezmoi --exact
 > `(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy').VerifiedAndReputablePolicyState`
 > (`0` off, `1` on, `2` evaluation).
 
-Rendering step 6's scripts from a WSL checkout of this repo (replace the home
-folder with your own):
+Rendering step 6's scripts from a WSL checkout of this repo. These are
+bash/zsh commands: run them in a **WSL** terminal (from PowerShell, type
+`wsl` first), in the repo checkout (`cd ~/projects/dotfiles`), not in
+PowerShell itself. First look up
+your Windows home folder (asks `cmd.exe` for `%USERPROFILE%`); this sets
+`$win` (its `/mnt/c/...` path) and `$data` (chezmoi's Windows `homeDir`) for
+the commands below, so run them in the same terminal:
 
 ```bash
-out=/mnt/c/Users/Public/dotfiles-native-test; mkdir -p "$out"; for s in 0028-windows-cli-tools 0029-windows-node 0030-windows-python; do chezmoi --source="$PWD" --override-data '{"chezmoi":{"os":"windows","homeDir":"C:/Users/<you>"}}' execute-template < "run_onchange_after_$s.ps1.tmpl" > "$out/$s.ps1"; done
+win="$(wslpath -u "$(cd /mnt/c && cmd.exe /c 'echo %USERPROFILE%' | tr -d '\r')")"; data="{\"chezmoi\":{\"os\":\"windows\",\"homeDir\":\"$(wslpath -m "$win")\"}}"; echo "$win"
 ```
+
+```bash
+out=/mnt/c/Users/Public/dotfiles-native-test; mkdir -p "$out"; for s in 0028-windows-cli-tools 0029-windows-node 0030-windows-python; do chezmoi --source="$PWD" --override-data "$data" execute-template < "run_onchange_after_$s.ps1.tmpl" > "$out/$s.ps1"; done
+```
+
+`update-all` (end of step 6) can be installed the same way: render it into
+place and copy its launcher, then run `0028` as above, which puts
+`~\.local\bin` on your user `PATH`:
+
+```bash
+mkdir -p "$win/.config/dotfiles" "$win/.local/bin"; chezmoi --source="$PWD" --override-data "$data" execute-template < dot_config/dotfiles/update-all.ps1.tmpl > "$win/.config/dotfiles/update-all.ps1"; cp dot_local/bin/update-all.cmd "$win/.local/bin/"
+```
+
+Its `chezmoi update` step is then skipped with a warning (not counted as a
+failure) and the rest runs as usual. It can't update its own copy, so re-run
+this (after the lookup above) whenever you pull changes to the repo in WSL.
 
 Open a new PowerShell window. Git for Windows must be 2.46.0 or newer.
 Windows OpenSSH must be 8.2 or newer with `ssh-keygen -Y` support for SSH
@@ -566,11 +587,13 @@ YAML. Repository-local Git settings can override these identities. Register
 each public key with the matching GitHub account for authentication and, when
 signing, as a signing key. Set `git.sign_commits` to `false` to disable signing.
 
-To check the WSL-specific settings, replace the path with a repository under a
-WSL distribution and run these commands from PowerShell:
+To check the WSL-specific settings, run these commands from PowerShell,
+replacing `YOUR-REPOSITORY` with a repository under `~/projects` in WSL. The
+first line asks your default WSL distribution for that folder's
+`\\wsl.localhost\<distro>\home\<user>\...` path:
 
 ```powershell
-$wslRepo = '\\wsl.localhost\YOUR-DISTRO\home\YOUR-WSL-USER\YOUR-REPOSITORY'
+$wslRepo = (wsl.exe -e sh -c 'wslpath -w ~/projects/YOUR-REPOSITORY' | Out-String).Trim()   # your default distro and WSL user, filled in
 git -C $wslRepo status --short
 git -C $wslRepo config --show-origin --get core.eol
 git config --global --show-origin --get-all safe.directory
@@ -1218,35 +1241,43 @@ it's all on the Windows side, outside anything WSL/macOS dotfiles can reach
 documented here rather than only in the cross-platform dev setup doc this
 repo is built from.
 
+These commands act on your default WSL distribution. The first line asks it
+for its name (use `wsl --list --verbose` and set `$distro` by hand for a
+different one); run it again in any new PowerShell window before the others.
+
+```powershell
+$distro = (wsl.exe -e sh -c 'echo $WSL_DISTRO_NAME' | Out-String).Trim(); $distro
+```
+
 **Enable sparse VHDX (Windows 11 22H2+, one-time per distro):**
 ```powershell
-wsl --manage <DistroName> --set-sparse true
+wsl --manage $distro --set-sparse true
 ```
 If your WSL version requires it, rerun with `--allow-unsafe` appended.
 Sparse-VHDX support and flags vary by WSL version, so check `wsl --help` if
 either form is rejected — older WSL builds don't have this command at all.
 Reclaims space automatically as files are deleted going forward. It does
 **not** retroactively shrink a disk that's already bloated — for that,
-compact it manually:
+compact it manually. The VHDX's location depends on how the distro was
+installed (Store distros under `%LOCALAPPDATA%\Packages\...\LocalState`,
+newer ones under `%LOCALAPPDATA%\wsl\{GUID}`), so look it up in WSL's own
+registry entry for the distro rather than guessing. `diskpart` needs an
+**Administrator** PowerShell (same Windows account, since the lookup reads
+your user's registry):
 ```powershell
+$vhdx = Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object DistributionName -eq $distro | ForEach-Object { Join-Path ($_.BasePath -replace '^\\\\\?\\', '') $_.VhdFileName }; $vhdx
 wsl --shutdown
-diskpart
-# inside diskpart:
-select vdisk file="C:\Users\<you>\AppData\Local\Packages\<DistroPackage>\LocalState\ext4.vhdx"
-compact vdisk
-```
-Find the exact path via `wsl --list --verbose` and the distro's package
-folder, or:
-```powershell
-Get-ChildItem -Path "$env:LOCALAPPDATA\Packages" -Filter "ext4.vhdx" -Recurse
+"select vdisk file=`"$vhdx`"`r`ncompact vdisk" | Set-Content -Encoding Ascii "$env:TEMP\compact-wsl.txt"
+diskpart /s "$env:TEMP\compact-wsl.txt"
 ```
 
-**Docker Desktop has its own, separate VHDX** (`docker-desktop-data`, if
-using the WSL2 backend) that grows independently from images/containers/
+**Docker Desktop has its own, separate VHDX** (the `docker-desktop`
+distribution with the WSL2 backend; `docker-desktop-data` on older Docker Desktop
+versions — `wsl --list --verbose` shows which you have) that grows independently from images/containers/
 build cache — manage it the same way (again, add `--allow-unsafe` only if
 your WSL version requires it):
 ```powershell
-wsl --manage docker-desktop-data --set-sparse true
+wsl --manage docker-desktop --set-sparse true   # or docker-desktop-data on older Docker Desktop
 ```
 Docker-level pruning is often the actual source of growth here, more so
 than the VHDX setting itself:
