@@ -1470,11 +1470,12 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     vendor/version than the one pinned here — see item 6. Bump the version
     in `sdkman-packages.txt` instead, same as any other manifest in this
     repo. On WSL only, also runs `winget.exe upgrade --id ...` for each of
-    the five packages this setup installs via winget
+    the CLI packages this setup installs via winget
     (`Starship.Starship`, plus the `winget.aws_packages` list in
     `.chezmoidata/dotfiles.yaml` — `ByteNess.AWSVault`, `Amazon.AWSCLI`,
     `Amazon.SAM-CLI`, `AgileBits.1Password.CLI`, the same list item 15's
-    script installs — see items 15 and 19) — these are
+    script installs — see items 15 and 19), plus every `winget` ID in
+    `desktop_apps` (item 32) — these are
     Windows-native binaries outside WSL's brew/apt, so nothing above this
     step ever touches them, and they'd otherwise silently drift out of
     date (observed in practice: a Windows-side AWS CLI several patch
@@ -1680,10 +1681,10 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     [`README.md`](../README.md#native-windows-git) and
     [`docs/windows-git-testing.md`](windows-git-testing.md).
 
-    **Native Windows CLI tools, Node and Python.** Beyond Git, native mode
-    installs only what's useful from plain PowerShell — not the login
-    functions (`aws-login`, `op-login`, CodeArtifact/ECR), which stay
-    zsh-only. Three `run_onchange_after_` PowerShell scripts run after
+    **Native Windows CLI tools, Node, Python, desktop apps and WSL.** Beyond
+    Git, native mode installs only what's useful from plain PowerShell — not
+    the login functions (`aws-login`, `op-login`, CodeArtifact/ECR), which
+    stay zsh-only. Four `run_onchange_after_` PowerShell scripts run after
     `0027`, sharing helpers from
     [`.chezmoitemplates/windows-provision.ps1.tmpl`](../.chezmoitemplates/windows-provision.ps1.tmpl):
 
@@ -1754,6 +1755,22 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       failures and exiting non-zero like item 12. It warns, but changes
       nothing, if `python` would still resolve to the Windows App execution
       alias stub or another install.
+    - [`run_onchange_after_0032-windows-desktop-apps.ps1.tmpl`](../run_onchange_after_0032-windows-desktop-apps.ps1.tmpl)
+      is item 32 for native Windows: the same `desktop_apps` winget IDs, then
+      the WSL distribution `windows.wsl_distro`, so a fresh PC set up from
+      PowerShell first comes out ready for the WSL quick start. The distro
+      check reads `wsl --list --quiet` (with `WSL_UTF8=1`, since wsl.exe
+      otherwise prints UTF-16) and, if the name is missing, runs
+      `wsl --install -d <distro> --no-launch`; `--no-launch` because the
+      first launch asks for a Linux user name and password, which only you
+      can answer. `wsl.exe` exists on every current Windows even before WSL
+      is installed, and its failing `--list` counts as "no distro". A failed
+      distro install only warns: enabling WSL's Virtual Machine Platform can
+      need a restart first, nothing else in native mode needs WSL, and the
+      next apply retries (the script re-runs because chezmoi only records a
+      `run_onchange_` script that succeeded, and an app failure does make it
+      fail). Keep `wsl_distro` matching the distro you already use: a
+      different name means a second distro is installed beside it.
 
     The manifests are embedded base64-encoded and the scripts are kept
     ASCII-only, because chezmoi writes rendered scripts without a BOM and
@@ -1773,8 +1790,8 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     pick it and trip a `Restricted` policy. It runs `chezmoi update`, then
     relaunches its freshly applied self with `-SkipChezmoiUpdate` (the
     Windows stand-in for item 25's `exec zsh`) for the rest:
-    `winget upgrade --id` for `winget.aws_packages` plus
-    `AuthorSoftware.NVMWindows` (scoped, never `--all`; "no update" and "not
+    `winget upgrade --id` for `winget.aws_packages`,
+    `AuthorSoftware.NVMWindows` and the `desktop_apps` winget IDs (scoped, never `--all`; "no update" and "not
     installed" exits are fine, anything else a warning); the newest patch of
     each `nvm-versions.txt` line, installed with its `node-globals.txt`
     packages (not the previous patch's, unlike Unix nvm's
@@ -1870,6 +1887,46 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     `sdkman-packages.txt` wins for that major, otherwise the highest. Links
     whose target was uninstalled are removed; nothing outside the links dir
     is touched.
+
+32. **Desktop apps** —
+    [`run_onchange_after_0031-desktop-apps.sh.tmpl`](../run_onchange_after_0031-desktop-apps.sh.tmpl)
+    installs the GUI apps listed under `desktop_apps` in
+    [`.chezmoidata/dotfiles.yaml`](../.chezmoidata/dotfiles.yaml) (Docker
+    Desktop, 1Password, JetBrains Toolbox, VS Code; WSL itself on Windows).
+    Each entry names a Homebrew `cask` (macOS) and/or a `winget` ID
+    (Windows); a missing or empty key skips that platform (WSL has no cask).
+    A YAML list rather than a `*.txt` manifest because each app needs two
+    IDs; the script still re-runs whenever the list changes, since the
+    rendered install calls are its content. Additive-only like the
+    manifests: removing an entry uninstalls nothing.
+    - **macOS**: `brew install --cask --adopt` for each cask not already in
+      `brew list --cask`. `--adopt` takes over a copy you dragged into
+      `/Applications` yourself. A failure only warns, unlike item 4's
+      retry-on-next-apply, because the usual cause is a hand-installed app
+      whose version differs from the cask's: no retry fixes that, so every
+      apply would fail. Upgrades need nothing new: all four apps update
+      themselves (`auto_updates` casks), which `brew upgrade` deliberately
+      leaves alone.
+    - **WSL**: `winget.exe` through interop, as item 15 does, so the apps
+      land on the Windows side. `winget list --id <id> -e` skips anything
+      already installed by hand or by the vendor's own installer. Only
+      standard winget IDs and Homebrew casks are used, never Microsoft Store
+      (`msstore` source) or Mac App Store (`mas`) ones: the stores are
+      expected to be locked down by an Intune policy. A copy installed from
+      a store isn't found under the standard ID (1Password's Store build is
+      a different package from `AgileBits.1Password`), so a second copy would
+      be installed beside it; uninstall the store copy first. One failed install doesn't stop the rest, but the script
+      exits 1 so chezmoi retries it next apply (Docker Desktop's installer
+      may want a restart to finish). Docker Desktop and WSL raise UAC
+      prompts. `update-all`'s winget loop (item 25) upgrades the same IDs.
+    - **Plain Linux**: nothing; there is no common equivalent.
+    - **Native Windows**: `0032`, described under item 29. It also installs
+      the WSL distribution.
+
+    It's the last Unix script rather than slotted before item 14's Docker
+    image pulls: Docker Desktop has to be launched once by hand (terms, WSL
+    integration) before it can pull anything, so running earlier would
+    gain nothing on a fresh machine.
 
 ## Manifest conventions
 
