@@ -1430,7 +1430,12 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     version that doesn't have `npm-check-updates` installed (only installed
     on Node >=22 per `node-globals.txt`) rather than erroring; and finally
     `sdk selfupdate && sdk update` (SDKMAN's own updater, plus refreshing its
-    candidate metadata); and, on WSL only, re-downloading the JRebel agent
+    candidate metadata); `python -m pip install --upgrade` of pip itself and
+    then of each `pip-packages.txt` package, one at a time, in the global
+    pyenv Python (item 13's script only re-runs when that manifest changes,
+    and installing an already-installed package is a no-op, so nothing else
+    ever upgrades them; unlike npm globals there's no major-version hold-back,
+    same as brew); and, on WSL only, re-downloading the JRebel agent
     (see item 28) via the same `.chezmoitemplates/jrebel-install.sh.tmpl`
     snippet its install script uses — there's no local version pinned to
     bump, since the download URL is zeroturnaround's rolling "stable" zip.
@@ -1753,7 +1758,8 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     `npm-check-updates` minor/patch updates per version, majors only listed,
     as item 25 does, then `reshim`; and `git pull --ff-only` of pyenv-win
     plus the same version-list refresh. Python versions stay pinned in the
-    manifest. One
+    manifest; pip itself and the `pip-packages.txt` packages are upgraded in
+    pyenv-win's global Python, as item 25 does. One
     failing step doesn't stop the others; it exits 1 at the end if any
     failed. The Node helpers it shares with `0029` (version resolution,
     constraint matching, global installs, setting the default) live in

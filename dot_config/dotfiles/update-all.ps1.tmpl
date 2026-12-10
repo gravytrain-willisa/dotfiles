@@ -24,12 +24,15 @@ param([switch]$DryRun, [switch]$SkipChezmoiUpdate)
 #    installable versions (Update-PyenvVersionCache; `pyenv update` itself is
 #    broken on newer Windows). Python versions themselves are pinned in
 #    pyenv-versions.txt, as on Unix.
+# 6. pip itself, then each pip-packages.txt package, upgraded in pyenv-win's
+#    global Python (the one 0030 installs them into), as the zsh version does.
 #
 # One failing step doesn't stop the rest; the script exits 1 at the end if
 # any did.
 
 $nvmVersions = @(Get-ManifestEntries (ConvertFrom-Base64Utf8 '{{ include "dot_config/dotfiles/nvm-versions.txt" | b64enc }}'))
 $nodeGlobals = @(Get-ManifestEntries (ConvertFrom-Base64Utf8 '{{ include "dot_config/dotfiles/node-globals.txt" | b64enc }}'))
+$pipPackages = @(Get-ManifestEntries (ConvertFrom-Base64Utf8 '{{ include "dot_config/dotfiles/pip-packages.txt" | b64enc }}'))
 
 $wingetIds = @(
 {{- range .winget.aws_packages }}
@@ -375,6 +378,29 @@ Invoke-Step 'pyenv-win (git pull, refresh version list)' {
         $python = 'C:\pyenv-dry-run\python.exe'
     }
     Update-PyenvVersionCache $pyenvRoot $python
+}
+
+Invoke-Step 'pip (pip itself and pip-packages.txt)' {
+    $python = Get-PyenvPython (Join-Path $toolsRoot 'pyenv\pyenv-win')
+    if (-not $python) {
+        if (-not $DryRun) {
+            Write-Warning 'No pyenv-win Python is installed yet - skipping. Run chezmoi apply to install one.'
+            return
+        }
+        $python = 'C:\pyenv-dry-run\python.exe'
+    }
+    # `python -m pip` so pip can replace its own files; one install per
+    # package so one bad package doesn't hold back the rest.
+    Invoke-Native $python @('-m', 'pip', 'install', '--upgrade', '--disable-pip-version-check', 'pip')
+    foreach ($package in $pipPackages) {
+        try {
+            Invoke-Native $python @('-m', 'pip', 'install', '--upgrade', '--disable-pip-version-check', $package.Value)
+        }
+        catch {
+            Write-Warning "pip $($package.Value) failed: $($_.Exception.Message)"
+            $script:failures.Add("pip $($package.Value)")
+        }
+    }
 }
 
 if ($script:failures.Count -gt 0) {

@@ -277,6 +277,8 @@ case "$update_out" in *'-C D:\Tools Test\pyenv pull --ff-only'*) ;; *) fail "upd
 expect "$update_out" 'DRYRUN: C:\pyenv-dry-run\python.exe D:\Tools Test\pyenv\.github\scripts\update_versions_cache.py'
 case "$update_out" in *'-C D:\Tools Test\pyenv checkout -- pyenv-win/.versions_cache.xml'*'-C D:\Tools Test\pyenv pull --ff-only'*) ;; *) fail "update-all did not reset the version list before pulling: $update_out" ;; esac
 case "$update_out" in *'pyenv.bat update'*) fail "update-all still runs the broken pyenv update: $update_out" ;; esac
+expect "$update_out" 'DRYRUN: C:\pyenv-dry-run\python.exe -m pip install --upgrade --disable-pip-version-check pip'
+expect "$update_out" 'DRYRUN: C:\pyenv-dry-run\python.exe -m pip install --upgrade --disable-pip-version-check openpyxl'
 # Full run: chezmoi update first, then the relaunched copy does the rest.
 full_out="$(run_dry_in "$tmp/localappdata-nvm2" 'C:\nvm-test-missing' "$tmp/update-all.ps1")"
 case "$full_out" in *'chezmoi.exe update'*'winget.exe upgrade --id AuthorSoftware.NVMWindows'*) ;; *) fail "update-all did not chezmoi update then relaunch: $full_out" ;; esac

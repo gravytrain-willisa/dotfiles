@@ -631,7 +631,8 @@ update-node() {
 #
 # Everything this machine's setup depends on, in one command: the dotfiles
 # repo itself, Homebrew/Linuxbrew formulas, apt packages (Linux only — no
-# apt on macOS), and SDKMAN candidates. Deliberately interactive/on-demand
+# apt on macOS), Node patches and npm globals, SDKMAN candidates, and pip
+# plus pip-packages.txt. Deliberately interactive/on-demand
 # rather than a background cron/launchd job — several of these can prompt
 # (sudo password, SDKMAN's per-candidate upgrade confirmations), so running
 # it unattended would either hang or silently fail.
@@ -721,6 +722,22 @@ update-all() {
   # manifest in this repo.
   echo "==> sdk selfupdate && sdk update" >&2
   sdk selfupdate && sdk update
+
+  # pip itself, then each pip-packages.txt package, upgraded in the global
+  # pyenv Python — the same one run_onchange_0012 installs into. 0012 only
+  # re-runs when the manifest changes, and `pip install` of an
+  # already-installed package is a no-op, so without this nothing ever
+  # upgrades them. One `pip install` per package (as 0012 does) so one bad
+  # package doesn't hold back the rest. `python -m pip` rather than `pip`
+  # so pip can replace its own files.
+  echo "==> pip (pip itself and pip-packages.txt)" >&2
+  python -m pip install --upgrade --disable-pip-version-check pip
+  while read -r package _; do
+    [ -z "$package" ] && continue
+    case "$package" in '#'*) continue ;; esac
+    python -m pip install --upgrade --disable-pip-version-check "$package" \
+      || echo "-- pip: failed to upgrade $package, skipping --" >&2
+  done < "$HOME/.config/dotfiles/pip-packages.txt"
 
   # Re-point the node/python/java "latest of major N" links at whatever the
   # steps above just installed.
