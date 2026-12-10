@@ -3,3 +3,5 @@
 # packages.
 
 pipx
+openpyxl
+tzdata
