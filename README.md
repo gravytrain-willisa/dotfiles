@@ -135,8 +135,9 @@ Chezmoi can't do these for you. Item numbers below refer to
 | `chezmoi diff` | Preview what `chezmoi apply` would change — renders every template, runs no scripts |
 | `chezmoi apply -v` | Apply for real, printing each script's output |
 | `chezmoi update` | `git pull` the source dir *then* `chezmoi apply` — use this, not plain `apply`, to pick up changes made/pushed since the source dir was last cloned |
-| `update-all` | Update chezmoi, brew/apt, Node patch versions, npm globals, SDKMAN metadata, the winget-installed Windows CLIs (WSL only), and the JRebel agent (WSL only) in one go (runs `chezmoi update`, so it also pulls). On native Windows, `update-all` in PowerShell or cmd does the Windows equivalent: `chezmoi update`, the winget CLIs and nvm-windows, Node patches and npm globals, and pyenv-win |
+| `update-all` | Update chezmoi, brew/apt, Node patch versions, npm globals, SDKMAN metadata, Python patch versions with pip and the `pip-packages.txt` packages, the winget-installed Windows CLIs (WSL only), and the JRebel agent (WSL only) in one go (runs `chezmoi update`, so it also pulls). On native Windows, `update-all` in PowerShell or cmd does the Windows equivalent: `chezmoi update`, the winget CLIs and nvm-windows, Node patches and npm globals, pyenv-win, and Python patches with pip and the `pip-packages.txt` packages |
 | `update-node [--all]` | Install the newest patch of the default Node version (`--all`: every version in `nvm-versions.txt`), carrying over its global npm packages and pinning `nvm alias default` to the exact patch. `nvm install 24` alone never upgrades an installed 24.x |
+| `update-python [--all]` | Refresh pyenv's list of releases, then install the newest patch of the default Python version (`--all`: every line in `pyenv-versions.txt`; exact lines like `3.14.7` stay put), upgrade pip in it, point `pyenv global` at it and upgrade the `pip-packages.txt` packages there |
 | `link-major-versions` | Refresh the `~/.local/share/dotfiles/versions/{node,python,java}/<major>` symlinks (e.g. `node/24` → newest installed 24.x). nvm/pyenv/SDKMAN make no such link themselves. Runs automatically on every `chezmoi apply` and in `update-all` |
 | `update-jrebel` | Update just the JRebel agent (WSL only), without the rest of `update-all` |
 | `op-login [--refresh]` | Export 1Password-backed env vars (`op-env-vars.txt`) into this shell; result is cached across shells for `credential_cache_hours`, `--refresh` re-queries |
@@ -684,8 +685,10 @@ each Node version in `nvm-versions.txt` with its globals and makes the
 `npm-check-updates` (major ones are listed for you to apply), and pulls
 pyenv-win (`git pull`, then a refresh of its list of installable Python
 versions with pyenv-win's own Python script, since `pyenv update` is broken on
-newer Windows builds). Python versions stay pinned: edit
-`pyenv-versions.txt` and apply. Old Node patches stay installed. Open a new
+newer Windows builds), then installs the newest patch of each minor line in
+`pyenv-versions.txt`, upgrades pip, makes the `default` one `pyenv global`
+and upgrades the `pip-packages.txt` packages in it. Old Node and Python
+patches stay installed. Open a new
 terminal afterwards. Add `-DryRun` to see what it would run. Using aws-vault
 with 1Password still needs the persistent Windows env vars from the manual
 setup checklist.

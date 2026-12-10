@@ -329,9 +329,20 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     [`dot_config/dotfiles/pyenv-versions.txt`](../dot_config/dotfiles/pyenv-versions.txt)
     (ships with one version, pinned as the default via the `default`
     marker, same convention as `sdkman-packages.txt`/`nvm-versions.txt`).
+    A line is either a minor version (`3.14`, the shipped one), like
+    `nvm-versions.txt`'s majors, or an exact patch (`3.14.7`) to pin one.
+    For a minor line, any installed match is kept (`pyenv latest 3.14`), and
+    only when there's none is the newest patch pyenv knows about installed
+    (`pyenv latest -k 3.14`); `pyenv global` then gets that exact patch,
+    since it doesn't take a prefix. `pyenv latest` matches whole version
+    components, so `3.1` never matches `3.14.x`. Like item 8, this step never
+    moves to a newer patch — `update-python [--all]` (item 25) does.
 13. **pip packages** — installed from
     [`dot_config/dotfiles/pip-packages.txt`](../dot_config/dotfiles/pip-packages.txt)
-    against whichever version `pyenv-versions.txt` set as global.
+    against whichever version `pyenv-versions.txt` set as global. The script
+    hashes `pyenv-versions.txt` as well as its own manifest: a change there
+    can install a new global Python, which starts with none of these
+    packages (each Python version has its own `site-packages`).
 14. **Docker images** — pulled from
     [`dot_config/dotfiles/docker-images.txt`](../dot_config/dotfiles/docker-images.txt).
     Docker Desktop itself isn't installed by this repo — it's a separate GUI
@@ -1430,7 +1441,22 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     version that doesn't have `npm-check-updates` installed (only installed
     on Node >=22 per `node-globals.txt`) rather than erroring; and finally
     `sdk selfupdate && sdk update` (SDKMAN's own updater, plus refreshing its
-    candidate metadata); and, on WSL only, re-downloading the JRebel agent
+    candidate metadata); `update-python --all` (also runnable standalone,
+    default-marked line only without `--all`), which first refreshes pyenv's
+    own list of known releases — `brew upgrade pyenv` when Homebrew manages
+    it, otherwise `pyenv update` (the plugin the `pyenv.run` installer adds);
+    without it a pyenv installed months ago never sees a newer patch — then
+    moves each minor line of `pyenv-versions.txt` to the newest patch
+    (never to an older one, if the installed patch is newer than pyenv's
+    list; an exact line stays put), upgrades pip in each version with
+    `python -m pip install --upgrade`, and for the `default` line points
+    `pyenv global` at it and upgrades each `pip-packages.txt` package there,
+    one at a time — which also installs them into a brand-new patch, the
+    same job `--reinstall-packages-from` does for Node. Item 13's script only
+    re-runs when a manifest changes, and installing an already-installed
+    package is a no-op, so nothing else ever upgrades them; unlike npm
+    globals there's no major-version hold-back, same as brew. Old patches
+    stay installed (`pyenv uninstall <version>`); and, on WSL only, re-downloading the JRebel agent
     (see item 28) via the same `.chezmoitemplates/jrebel-install.sh.tmpl`
     snippet its install script uses — there's no local version pinned to
     bump, since the download URL is zeroturnaround's rolling "stable" zip.
@@ -1721,7 +1747,10 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       versions (only when something needs installing, and only once a
       pyenv-win Python exists to run it with; a fresh clone's committed list
       is as current as upstream), `pyenv install`, `pyenv global` for the `default`
-      version, and its `python -m pip install` per package, collecting
+      version (a minor line keeps an installed match, otherwise resolves to
+      the newest plain `X.Y.Z` in that list — no prereleases, no
+      `-win32`/`-arm` builds — via `Resolve-PythonVersion` in
+      `windows-provision.ps1.tmpl`, as item 12 does with `pyenv latest`), and its `python -m pip install` per package, collecting
       failures and exiting non-zero like item 12. It warns, but changes
       nothing, if `python` would still resolve to the Windows App execution
       alias stub or another install.
@@ -1752,8 +1781,11 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     `--reinstall-packages-from`), and the `default` one made nvm's default;
     `npm-check-updates` minor/patch updates per version, majors only listed,
     as item 25 does, then `reshim`; and `git pull --ff-only` of pyenv-win
-    plus the same version-list refresh. Python versions stay pinned in the
-    manifest. One
+    plus the same version-list refresh; then, as item 25's
+    `update-python --all`, the newest patch of each minor line of
+    `pyenv-versions.txt` (resolved against that freshly refreshed list), pip
+    upgraded in each, and for the `default` line `pyenv global` plus the
+    `pip-packages.txt` packages. One
     failing step doesn't stop the others; it exits 1 at the end if any
     failed. The Node helpers it shares with `0029` (version resolution,
     constraint matching, global installs, setting the default) live in
@@ -1832,7 +1864,7 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     links sit in their own directory, never inside the tools' own, so the
     version managers don't list them as extra versions. It's `run_after_`
     rather than `run_onchange_` because installed patch versions change
-    (`update-node`, `update-all`) without any manifest changing; `update-all`
+    (`update-node`, `update-python`, `update-all`) without any manifest changing; `update-all`
     also calls it directly. Python's "major" is major.minor (`3.14`). For
     Java, if several vendors share a major, the `default` line in
     `sdkman-packages.txt` wins for that major, otherwise the highest. Links
@@ -1860,4 +1892,6 @@ candidates only ever need one line, but when a candidate has more than one
 a third field on the line that should win, rather than relying on install
 order. `nvm-versions.txt` and `pyenv-versions.txt` follow the same
 convention, just with `version [default]` as the two fields (e.g.
-`26 default` / `24` / `12` for Node, `3.14.7 default` for Python).
+`26 default` / `24` / `12` for Node, `3.14 default` for Python). A
+`pyenv-versions.txt` line can be a minor (`3.14`, newest patch) or an exact
+patch (`3.14.7`, pinned — `update-python` leaves it alone).

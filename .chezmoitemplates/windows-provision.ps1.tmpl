@@ -396,6 +396,51 @@ function Get-PyenvPython {
     return $null
 }
 
+# A pyenv-versions.txt line as an exact version. An exact line (3.14.7) is
+# returned as is. A minor line (3.14) becomes its newest patch: with
+# -Installed, the newest one under versions\ ($null if none), otherwise the
+# newest in pyenv-win's list of installable versions. Only plain X.Y.Z codes
+# count - not prereleases (3.14.0a1) or the -win32/-arm builds. Tests point
+# DOTFILES_PYENV_CACHE_FILE at a stand-in list.
+function Resolve-PythonVersion {
+    param([string]$Version, [string]$PyenvHome, [switch]$Installed)
+
+    if ($Version -match '^\d+\.\d+\.\d+$') {
+        return $Version
+    }
+    if ($Version -notmatch '^\d+\.\d+$') {
+        throw "'$Version' in pyenv-versions.txt is neither a minor (3.14) nor an exact (3.14.7) version."
+    }
+    if ($Installed) {
+        $versionsDir = Join-Path $PyenvHome 'versions'
+        if (-not (Test-Path -LiteralPath $versionsDir)) {
+            return $null
+        }
+        $codes = @(Get-ChildItem -LiteralPath $versionsDir -Directory | ForEach-Object { $_.Name })
+    }
+    else {
+        $cache = $env:DOTFILES_PYENV_CACHE_FILE
+        if (-not $cache) {
+            $cache = Join-Path $PyenvHome '.versions_cache.xml'
+        }
+        if (-not (Test-Path -LiteralPath $cache)) {
+            throw "pyenv-win's list of installable versions ($cache) is missing, so '$Version' cannot be resolved."
+        }
+        $codes = @([regex]::Matches([IO.File]::ReadAllText($cache), '<code>([^<]+)</code>') | ForEach-Object { $_.Groups[1].Value })
+    }
+    $pattern = '^' + [regex]::Escape($Version) + '\.\d+$'
+    $best = $null
+    foreach ($code in $codes) {
+        if ($code -match $pattern -and ($null -eq $best -or [version]$code -gt [version]$best)) {
+            $best = $code
+        }
+    }
+    if ($null -eq $best -and -not $Installed) {
+        throw "No Python release matches '$Version' in pyenv-win's list of installable versions."
+    }
+    return $best
+}
+
 function Get-PyenvCacheCount {
     param([string]$Cache)
 

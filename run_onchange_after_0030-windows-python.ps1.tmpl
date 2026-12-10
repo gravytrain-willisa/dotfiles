@@ -43,9 +43,15 @@ Update-SessionPath
 $updated = $false
 $defaultVersion = $null
 foreach ($entry in $pyenvVersions) {
-    $version = $entry.Value
-    $python = Join-Path $pyenvHome "versions\$version\python.exe"
-    if (-not (Test-Path -LiteralPath $python)) {
+    # Like run_onchange_0011: a minor line (3.14) keeps whichever 3.14.x is
+    # installed, and only with none is the newest one installed; moving to a
+    # newer patch is update-all's job. An exact line is used as is.
+    $version = Resolve-PythonVersion $entry.Value $pyenvHome -Installed
+    $python = $null
+    if ($version) {
+        $python = Join-Path $pyenvHome "versions\$version\python.exe"
+    }
+    if (-not $version -or -not (Test-Path -LiteralPath $python)) {
         if (-not $updated) {
             # Refreshes pyenv-win's cached list of installable versions;
             # without it a newly released version is "not found". Not with
@@ -58,6 +64,10 @@ foreach ($entry in $pyenvVersions) {
                 Update-PyenvVersionCache $pyenvRoot $cachePython
             }
             $updated = $true
+        }
+        if (-not $version) {
+            $version = Resolve-PythonVersion $entry.Value $pyenvHome
+            $python = Join-Path $pyenvHome "versions\$version\python.exe"
         }
         Invoke-Native $pyenvBat @('install', $version)
         if (-not $DryRun -and -not (Test-Path -LiteralPath $python)) {

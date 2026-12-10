@@ -1,7 +1,13 @@
 # One pyenv Python version per line ("version [default]"). Blank lines and
 # lines starting with # are ignored. Add the literal word "default" as a
 # second field to pin which version `pyenv global` selects, same convention
-# as nvm-versions.txt/sdkman-packages.txt. Edit this file and run
-# `chezmoi apply` to install newly added versions.
+# as nvm-versions.txt/sdkman-packages.txt.
+#
+# A minor version (3.14) means "the newest 3.14.x": `chezmoi apply` installs
+# the newest one only if no 3.14.x is installed yet, and `update-python`
+# (also run by `update-all`) moves it to the newest patch. An exact version
+# (3.14.7) pins that patch, and `update-python` leaves it alone.
+#
+# Edit this file and run `chezmoi apply` to install newly added versions.
 
-3.14.7 default
+3.14 default

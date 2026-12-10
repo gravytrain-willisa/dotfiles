@@ -3,7 +3,9 @@
 # Re-runs only when pyenv-versions.txt's contents change. Each line is
 # "version [default]" — add the literal word "default" as a second field to
 # pin which version `pyenv global` selects, same convention as
-# nvm-versions.txt/sdkman-packages.txt.
+# nvm-versions.txt/sdkman-packages.txt. A version may be a minor (3.14) or an
+# exact patch (3.14.7); `pyenv latest` matches on whole version components,
+# so 3.1 never matches 3.14.x.
 set -euo pipefail
 
 {{ template "brew-shellenv.sh.tmpl" . }}
@@ -21,8 +23,15 @@ eval "$(pyenv init -)"
 while read -r version flag; do
   [ -z "$version" ] && continue
   case "$version" in '#'*) continue ;; esac
-  pyenv install -s "$version"
+  # Like `nvm install 24` for nvm-versions.txt: any installed match is kept
+  # as is, and only when there's none is the newest patch pyenv knows about
+  # installed. Moving to a newer patch is update-python's job (dot_zshrc.tmpl).
+  if ! resolved="$(pyenv latest "$version" 2>/dev/null)"; then
+    resolved="$(pyenv latest -k "$version")"
+    pyenv install -s "$resolved"
+  fi
   if [ "$flag" = "default" ]; then
-    pyenv global "$version"
+    # pyenv global takes an exact version, not a prefix.
+    pyenv global "$resolved"
   fi
 done < "$HOME/.config/dotfiles/pyenv-versions.txt"

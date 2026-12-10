@@ -1,7 +1,10 @@
 #!/bin/bash
 # hash: {{ include "dot_config/dotfiles/pip-packages.txt" | sha256sum }}
-# Re-runs only when pip-packages.txt's contents change. Installs against
-# whichever Python pyenv-versions.txt set as global.
+# hash: {{ include "dot_config/dotfiles/pyenv-versions.txt" | sha256sum }}
+# Re-runs only when pip-packages.txt or pyenv-versions.txt changes — the
+# latter because a change there can make 0011 install a new global Python,
+# which starts with none of these packages. Installs against whichever
+# Python pyenv-versions.txt set as global.
 set -euo pipefail
 
 {{ template "brew-shellenv.sh.tmpl" . }}
