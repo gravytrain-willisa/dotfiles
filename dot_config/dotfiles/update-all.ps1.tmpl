@@ -22,16 +22,19 @@ param([switch]$DryRun, [switch]$SkipChezmoiUpdate)
 #    reasons as the zsh version), then nvm's shims recreated.
 # 5. pyenv-win: `git pull` of its clone, then a refresh of its list of
 #    installable versions (Update-PyenvVersionCache; `pyenv update` itself is
-#    broken on newer Windows). Python versions themselves are pinned in
-#    pyenv-versions.txt, as on Unix.
-# 6. pip itself, then each pip-packages.txt package, upgraded in pyenv-win's
-#    global Python (the one 0030 installs them into), as the zsh version does.
+#    broken on newer Windows).
+# 6. Python, as the zsh update-python --all does: the newest patch of each
+#    minor-version line of pyenv-versions.txt (an exact line stays put), pip
+#    upgraded in each, and for the `default` line `pyenv global` plus the
+#    pip-packages.txt packages. Old patches stay installed
+#    (`pyenv uninstall <version>` to remove).
 #
 # One failing step doesn't stop the rest; the script exits 1 at the end if
 # any did.
 
 $nvmVersions = @(Get-ManifestEntries (ConvertFrom-Base64Utf8 '{{ include "dot_config/dotfiles/nvm-versions.txt" | b64enc }}'))
 $nodeGlobals = @(Get-ManifestEntries (ConvertFrom-Base64Utf8 '{{ include "dot_config/dotfiles/node-globals.txt" | b64enc }}'))
+$pyenvVersions = @(Get-ManifestEntries (ConvertFrom-Base64Utf8 '{{ include "dot_config/dotfiles/pyenv-versions.txt" | b64enc }}'))
 $pipPackages = @(Get-ManifestEntries (ConvertFrom-Base64Utf8 '{{ include "dot_config/dotfiles/pip-packages.txt" | b64enc }}'))
 
 $wingetIds = @(
@@ -380,26 +383,60 @@ Invoke-Step 'pyenv-win (git pull, refresh version list)' {
     Update-PyenvVersionCache $pyenvRoot $python
 }
 
-Invoke-Step 'pip (pip itself and pip-packages.txt)' {
-    $python = Get-PyenvPython (Join-Path $toolsRoot 'pyenv\pyenv-win')
-    if (-not $python) {
-        if (-not $DryRun) {
-            Write-Warning 'No pyenv-win Python is installed yet - skipping. Run chezmoi apply to install one.'
-            return
-        }
-        $python = 'C:\pyenv-dry-run\python.exe'
+Invoke-Step 'python (latest patch of each pinned version, pip and pip-packages.txt)' {
+    $pyenvHome = (Join-Path $toolsRoot 'pyenv\pyenv-win') + '\'
+    $pyenvBat = Join-Path $pyenvHome 'bin\pyenv.bat'
+    if (-not $DryRun -and -not (Test-Path -LiteralPath $pyenvBat)) {
+        Write-Warning "pyenv-win not found at $pyenvHome - skipping. Run chezmoi apply to install it."
+        return
     }
-    # `python -m pip` so pip can replace its own files; one install per
-    # package so one bad package doesn't hold back the rest.
-    Invoke-Native $python @('-m', 'pip', 'install', '--upgrade', '--disable-pip-version-check', 'pip')
-    foreach ($package in $pipPackages) {
+    $installed = $false
+    foreach ($entry in $pyenvVersions) {
+        $label = "python $($entry.Value)"
         try {
-            Invoke-Native $python @('-m', 'pip', 'install', '--upgrade', '--disable-pip-version-check', $package.Value)
+            # Never step back: an installed patch newer than the list (a
+            # failed refresh above) is kept.
+            $target = Resolve-PythonVersion $entry.Value $pyenvHome
+            $current = Resolve-PythonVersion $entry.Value $pyenvHome -Installed
+            if ($current -and [version]$current -gt [version]$target) {
+                $target = $current
+            }
+            $python = Join-Path $pyenvHome "versions\$target\python.exe"
+            if (Test-Path -LiteralPath $python) {
+                Write-Output "-- ${label}: already at $target --"
+            }
+            else {
+                Write-Output "-- ${label}: installing $target --"
+                Invoke-Native $pyenvBat @('install', $target)
+                if (-not $DryRun -and -not (Test-Path -LiteralPath $python)) {
+                    throw "pyenv install $target did not produce $python."
+                }
+                $installed = $true
+            }
+            # `python -m pip` so pip can replace its own files.
+            Invoke-Native $python @('-m', 'pip', 'install', '--upgrade', '--disable-pip-version-check', 'pip')
+            if ($entry.Rest -contains 'default') {
+                Invoke-Native $pyenvBat @('global', $target)
+                # One install per package so one bad package doesn't hold
+                # back the rest.
+                foreach ($package in $pipPackages) {
+                    try {
+                        Invoke-Native $python @('-m', 'pip', 'install', '--upgrade', '--disable-pip-version-check', $package.Value)
+                    }
+                    catch {
+                        Write-Warning "pip $($package.Value) failed: $($_.Exception.Message)"
+                        $script:failures.Add("pip $($package.Value)")
+                    }
+                }
+            }
         }
         catch {
-            Write-Warning "pip $($package.Value) failed: $($_.Exception.Message)"
-            $script:failures.Add("pip $($package.Value)")
+            Write-Warning "$label failed: $($_.Exception.Message)"
+            $script:failures.Add($label)
         }
+    }
+    if ($installed) {
+        Write-Output 'Old patch versions are still installed; remove with `pyenv uninstall <version>` if unwanted.'
     }
 }
 

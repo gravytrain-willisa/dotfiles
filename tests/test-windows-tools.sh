@@ -147,6 +147,9 @@ native_path() {
 
 # Stub release index (newest first, as nodejs.org serves it) and a
 # nonexistent NVM_HOME, so the dry run doesn't depend on this machine.
+# Stand-in pyenv-win list of installable versions: the newest plain 3.14.x is
+# 3.14.11 (numerically above 3.14.9), ignoring prereleases and -win32/-arm.
+printf '<versions><code>3.14.9</code><code>3.14.11-win32</code><code>3.14.11</code><code>3.14.10</code><code>3.14.12a1</code><code>3.14.11-arm</code><code>3.15.0a1</code><code>3.1.5</code></versions>\n' > "$tmp/pyenv-cache.xml"
 printf '[{"version":"v26.3.1"},{"version":"v26.3.0"},{"version":"v24.11.0"},{"version":"v12.22.12"},{"version":"v12.22.11"}]\n' > "$tmp/index.json"
 cat > "$tmp/nvm-versions.txt" <<'EOF'
 # comment
@@ -186,9 +189,10 @@ mkdir -p "$tmp/empty" "$tmp/localappdata-nvm2/Author Software/nvm" "$tmp/nvm1-ho
 # Control; the default 0 skips the real check, so this machine doesn't matter.
 run_dry_in() {
   DOTFILES_NODE_INDEX_FILE="$(native_path "$tmp/index.json")" NVM_HOME="$2" \
+    DOTFILES_PYENV_CACHE_FILE="$(native_path "$tmp/pyenv-cache.xml")" \
     LOCALAPPDATA="$(native_path "$1")" ProgramFiles="$(native_path "$tmp/empty")" \
     DOTFILES_TEST_CHEZMOI_BLOCKED="${chezmoi_blocked:-0}" \
-    WSLENV="DOTFILES_NODE_INDEX_FILE:NVM_HOME:LOCALAPPDATA:ProgramFiles:DOTFILES_TEST_CHEZMOI_BLOCKED${WSLENV:+:$WSLENV}" \
+    WSLENV="DOTFILES_NODE_INDEX_FILE:DOTFILES_PYENV_CACHE_FILE:NVM_HOME:LOCALAPPDATA:ProgramFiles:DOTFILES_TEST_CHEZMOI_BLOCKED${WSLENV:+:$WSLENV}" \
     "$power_shell" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$(native_path "$3")" -DryRun "${@:4}" 2>&1 | tr -d '\r'
 }
 run_dry() {
@@ -254,9 +258,10 @@ expect "$python_out" "DRYRUN: set user env PYENV_ROOT=$pyenv_home"
 # No Python installed yet: nothing to refresh the version list with, and never
 # the broken `pyenv update`.
 case "$python_out" in *'pyenv.bat update'*|*update_versions_cache*) fail "0030 refreshed the version list without a Python: $python_out" ;; esac
-expect "$python_out" "DRYRUN: ${pyenv_home}bin\\pyenv.bat install 3.14.7"
-expect "$python_out" "DRYRUN: ${pyenv_home}bin\\pyenv.bat global 3.14.7"
-expect "$python_out" "DRYRUN: ${pyenv_home}versions\\3.14.7\\python.exe -m pip install --disable-pip-version-check pipx"
+# pyenv-versions.txt's "3.14 default", nothing installed: the newest 3.14.x.
+expect "$python_out" "DRYRUN: ${pyenv_home}bin\\pyenv.bat install 3.14.11"
+expect "$python_out" "DRYRUN: ${pyenv_home}bin\\pyenv.bat global 3.14.11"
+expect "$python_out" "DRYRUN: ${pyenv_home}versions\\3.14.11\\python.exe -m pip install --disable-pip-version-check pipx"
 expect "$python_out" 'DRYRUN: set user env PIP_CACHE_DIR=D:\Tools Test\cache\pip'
 case "$python_out" in *'pyenv-win.git D:\Tools Test\pyenv'*) ;; *) fail "pyenv-win clone not planned: $python_out" ;; esac
 
@@ -277,8 +282,10 @@ case "$update_out" in *'-C D:\Tools Test\pyenv pull --ff-only'*) ;; *) fail "upd
 expect "$update_out" 'DRYRUN: C:\pyenv-dry-run\python.exe D:\Tools Test\pyenv\.github\scripts\update_versions_cache.py'
 case "$update_out" in *'-C D:\Tools Test\pyenv checkout -- pyenv-win/.versions_cache.xml'*'-C D:\Tools Test\pyenv pull --ff-only'*) ;; *) fail "update-all did not reset the version list before pulling: $update_out" ;; esac
 case "$update_out" in *'pyenv.bat update'*) fail "update-all still runs the broken pyenv update: $update_out" ;; esac
-expect "$update_out" 'DRYRUN: C:\pyenv-dry-run\python.exe -m pip install --upgrade --disable-pip-version-check pip'
-expect "$update_out" 'DRYRUN: C:\pyenv-dry-run\python.exe -m pip install --upgrade --disable-pip-version-check openpyxl'
+expect "$update_out" "DRYRUN: ${pyenv_home}bin\\pyenv.bat install 3.14.11"
+expect "$update_out" "DRYRUN: ${pyenv_home}versions\\3.14.11\\python.exe -m pip install --upgrade --disable-pip-version-check pip"
+expect "$update_out" "DRYRUN: ${pyenv_home}bin\\pyenv.bat global 3.14.11"
+expect "$update_out" "DRYRUN: ${pyenv_home}versions\\3.14.11\\python.exe -m pip install --upgrade --disable-pip-version-check openpyxl"
 # Full run: chezmoi update first, then the relaunched copy does the rest.
 full_out="$(run_dry_in "$tmp/localappdata-nvm2" 'C:\nvm-test-missing' "$tmp/update-all.ps1")"
 case "$full_out" in *'chezmoi.exe update'*'winget.exe upgrade --id AuthorSoftware.NVMWindows'*) ;; *) fail "update-all did not chezmoi update then relaunch: $full_out" ;; esac
@@ -343,12 +350,28 @@ Update-PyenvVersionCache $root $python
 Set-Content -LiteralPath (Join-Path $pyenvHome 'versions\3.14.7\next.xml') -Value '<code>a</code>'
 Update-PyenvVersionCache $root $python 3>&1
 "shrunk=$(Get-PyenvCacheCount (Join-Path $pyenvHome '.versions_cache.xml'))"
+"installed314=$(Resolve-PythonVersion '3.14' $pyenvHome -Installed)"
+"installed313=$(Resolve-PythonVersion '3.13' $pyenvHome -Installed)"
+"installed312=[$(Resolve-PythonVersion '3.12' $pyenvHome -Installed)]"
+"known314=$(Resolve-PythonVersion '3.14' $pyenvHome)"
+"known31=$(Resolve-PythonVersion '3.1' $pyenvHome)"
+"exact=$(Resolve-PythonVersion '3.12.4' $pyenvHome)"
+try { Resolve-PythonVersion '3' $pyenvHome } catch { "bad=$($_.Exception.Message)" }
+try { Resolve-PythonVersion '3.99' $pyenvHome } catch { "unknown=$($_.Exception.Message)" }
 PS1
 for v in 3.13.1 3.14.7; do : > "$pyroot/pyenv-win/versions/$v/python.exe"; done
-cache_out="$("$power_shell" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$(native_path "$tmp/pyenv-cache.ps1")" "$(native_path "$pyroot")" 2>&1 | tr -d '\r')"
+cache_out="$(DOTFILES_PYENV_CACHE_FILE="$(native_path "$tmp/pyenv-cache.xml")" WSLENV="DOTFILES_PYENV_CACHE_FILE${WSLENV:+:$WSLENV}" "$power_shell" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$(native_path "$tmp/pyenv-cache.ps1")" "$(native_path "$pyroot")" 2>&1 | tr -d '\r')"
 case "$cache_out" in *'versions\3.14.7\python.cmd'*) ;; *) fail "Get-PyenvPython did not pick the global version: $cache_out" ;; esac
 expect "$cache_out" 'grown=3'
 expect "$cache_out" 'shrunk=3'
 case "$cache_out" in *'kept the previous list'*) ;; *) fail "a shorter version list was not reported: $cache_out" ;; esac
+expect "$cache_out" 'installed314=3.14.7'
+expect "$cache_out" 'installed313=3.13.1'
+expect "$cache_out" 'installed312=[]'
+expect "$cache_out" 'known314=3.14.11'
+expect "$cache_out" 'known31=3.1.5'
+expect "$cache_out" 'exact=3.12.4'
+case "$cache_out" in *"bad='3' in pyenv-versions.txt is neither"*) ;; *) fail "a malformed pyenv-versions.txt line was not rejected: $cache_out" ;; esac
+case "$cache_out" in *"unknown=No Python release matches '3.99'"*) ;; *) fail "an unknown version was not rejected: $cache_out" ;; esac
 
 printf 'Windows tools template and dry-run checks passed.\n'

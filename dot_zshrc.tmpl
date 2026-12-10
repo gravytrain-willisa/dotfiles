@@ -627,12 +627,82 @@ update-node() {
   return 0
 }
 
+# update-python [--all] — update-node's counterpart for pyenv-versions.txt:
+# move each minor-version line (3.14) to the newest patch pyenv knows about,
+# then upgrade pip in it and, for the `default` line, re-point `pyenv global`
+# and upgrade the pip-packages.txt packages (installing them first if the
+# patch is new — each Python version has its own site-packages, like nvm's
+# per-version globals). An exact line (3.14.7) stays on that patch. Default is
+# just the `default`-marked line; --all covers every line. pyenv only knows
+# the releases in its own python-build definitions, so it refreshes those
+# first: `brew upgrade pyenv` when Homebrew manages it, else `pyenv update`
+# (the plugin pyenv.run installs) — otherwise a pyenv installed months ago
+# never sees a newer patch. Additive-only: the old patch stays installed.
+update-python() {
+  local all=false version flag latest current target python updated=false
+  [ "$1" = "--all" ] && all=true
+
+  if command -v brew >/dev/null 2>&1 && brew list pyenv >/dev/null 2>&1; then
+    echo "==> brew upgrade pyenv" >&2
+    brew upgrade pyenv || echo "-- pyenv: upgrade failed, using the versions it already knows --" >&2
+  elif pyenv commands 2>/dev/null | grep -qx update; then
+    echo "==> pyenv update" >&2
+    pyenv update || echo "-- pyenv: update failed, using the versions it already knows --" >&2
+  else
+    echo "-- pyenv: no brew formula or pyenv-update plugin, using the versions it already knows --" >&2
+  fi
+
+  while read -r version flag; do
+    [ -z "$version" ] && continue
+    case "$version" in '#'*) continue ;; esac
+    if ! $all && [ "$flag" != "default" ]; then
+      continue
+    fi
+    if ! latest="$(pyenv latest -k "$version" 2>/dev/null)"; then
+      echo "-- python $version: no matching version known to pyenv, skipping --" >&2
+      continue
+    fi
+    current="$(pyenv latest "$version" 2>/dev/null)" || current=""
+    # Never step back: if the installed patch is newer than any pyenv knows
+    # (its definitions failed to refresh), keep it. Numeric per component.
+    target="$(printf '%s\n%s\n' "$current" "$latest" | grep . \
+      | awk -F. '{ printf "%06d%06d%06d %s\n", $1, $2, $3, $0 }' | sort | tail -n 1 | cut -d' ' -f2)"
+    if [ "$current" = "$target" ]; then
+      echo "-- python $version: already at $target --" >&2
+    else
+      echo "==> python $version: ${current:-not installed} -> $target" >&2
+      pyenv install -s "$target" || continue
+      updated=true
+    fi
+    python="$(pyenv root)/versions/$target/bin/python"
+    # `python -m pip` so pip can replace its own files; one install per
+    # package (as run_onchange_0012 does) so one bad package doesn't hold
+    # back the rest.
+    "$python" -m pip install --upgrade --disable-pip-version-check pip
+    if [ "$flag" = "default" ]; then
+      pyenv global "$target"
+      while read -r package _; do
+        [ -z "$package" ] && continue
+        case "$package" in '#'*) continue ;; esac
+        "$python" -m pip install --upgrade --disable-pip-version-check "$package" \
+          || echo "-- pip: failed to upgrade $package, skipping --" >&2
+      done < "$HOME/.config/dotfiles/pip-packages.txt"
+    fi
+  done < "$HOME/.config/dotfiles/pyenv-versions.txt"
+  pyenv rehash
+  if $updated; then
+    link-major-versions
+    echo "Old patch versions are still installed; remove with \`pyenv uninstall <version>\` if unwanted." >&2
+  fi
+  return 0
+}
+
 # Automated updates ---------------------------------------------------------
 #
 # Everything this machine's setup depends on, in one command: the dotfiles
 # repo itself, Homebrew/Linuxbrew formulas, apt packages (Linux only — no
-# apt on macOS), Node patches and npm globals, SDKMAN candidates, and pip
-# plus pip-packages.txt. Deliberately interactive/on-demand
+# apt on macOS), Node patches and npm globals, SDKMAN candidates, and Python
+# patches plus pip and pip-packages.txt. Deliberately interactive/on-demand
 # rather than a background cron/launchd job — several of these can prompt
 # (sudo password, SDKMAN's per-candidate upgrade confirmations), so running
 # it unattended would either hang or silently fail.
@@ -723,21 +793,10 @@ update-all() {
   echo "==> sdk selfupdate && sdk update" >&2
   sdk selfupdate && sdk update
 
-  # pip itself, then each pip-packages.txt package, upgraded in the global
-  # pyenv Python — the same one run_onchange_0012 installs into. 0012 only
-  # re-runs when the manifest changes, and `pip install` of an
-  # already-installed package is a no-op, so without this nothing ever
-  # upgrades them. One `pip install` per package (as 0012 does) so one bad
-  # package doesn't hold back the rest. `python -m pip` rather than `pip`
-  # so pip can replace its own files.
-  echo "==> pip (pip itself and pip-packages.txt)" >&2
-  python -m pip install --upgrade --disable-pip-version-check pip
-  while read -r package _; do
-    [ -z "$package" ] && continue
-    case "$package" in '#'*) continue ;; esac
-    python -m pip install --upgrade --disable-pip-version-check "$package" \
-      || echo "-- pip: failed to upgrade $package, skipping --" >&2
-  done < "$HOME/.config/dotfiles/pip-packages.txt"
+  # Newest patch of each pyenv-versions.txt line, pip in each, and the
+  # pip-packages.txt packages in the default one — see update-python.
+  echo "==> python (latest patch of each pinned version, pip and pip-packages.txt)" >&2
+  update-python --all
 
   # Re-point the node/python/java "latest of major N" links at whatever the
   # steps above just installed.
@@ -1047,6 +1106,7 @@ Updates/maintenance:
   update-all                        Update chezmoi, Homebrew/Linuxbrew, apt (Linux/ WSL only), SDKMAN, Node patch versions, npm globals, the winget-installed Windows CLIs (WSL only), and the JRebel agent (WSL only).
   update-jrebel                     Update just the JRebel agent (WSL only).
   update-node [--all]               Install the newest patch of the default Node version (--all: every version in nvm-versions.txt), carrying over npm globals and pinning `nvm alias default` to it.
+  update-python [--all]             Refresh pyenv, install the newest patch of the default Python version (--all: every line in pyenv-versions.txt), upgrade pip, point `pyenv global` at it and upgrade the pip-packages.txt packages.
   link-major-versions               Refresh ~/.local/share/dotfiles/versions/{node,python,java}/<major> symlinks to the newest installed patch (also runs on every chezmoi apply and update-all).
   docker-update-images              Re-pull the current tag of every locally present Docker image.
   docker-prune-all                  Prune all docker data except for images (alias for `docker system prune --volumes -f`).
