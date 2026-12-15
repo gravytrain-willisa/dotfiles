@@ -1,5 +1,5 @@
 #!/bin/bash
-# Managed by chezmoi — edit dot_local/bin/executable_op in the dotfiles source
+# Managed by chezmoi — edit dot_local/bin/executable_op.tmpl in the dotfiles source
 # repo, not this file directly. WSL only (ignored elsewhere via .chezmoiignore).
 #
 # `op` as a real executable rather than a shell function in ~/.zshrc, so
@@ -12,6 +12,8 @@ if ! command -v op.exe >/dev/null 2>&1; then
   echo "op: op.exe not found on PATH (is Windows interop enabled, and is 1Password CLI installed via winget?)" >&2
   exit 127
 fi
+{{ template "wsl-exe-launch-retry.sh.tmpl" . }}
+_wsl_exe_wait_ready op.exe
 # Service account mode: a caller that sets OP_SERVICE_ACCOUNT_TOKEN for one
 # command (e.g. `OP_SERVICE_ACCOUNT_TOKEN="$CLAUDE_OP_SERVICE_ACCOUNT_TOKEN" op
 # read ...`) wants op.exe to authenticate as that service account, with no

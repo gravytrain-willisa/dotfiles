@@ -1,0 +1,21 @@
+# WSL interop occasionally fails to start a Windows process at all, printing
+# "<path>.exe: Invalid argument" (seen from aws-vault.exe in login-all, twice
+# in two days; a re-run moments later works). The real command can't just be
+# retried on failure — its exit code is indistinguishable from a genuine
+# error, and re-running e.g. `aws-vault export` would mean a second 1Password
+# prompt. So probe first with `<exe> --version` (no side effects, ~0.3s),
+# retrying a few times, and only then exec the real command once. If every
+# probe fails, still exec it, so the caller sees the real error, with a hint.
+_wsl_exe_wait_ready() {
+  _wsl_exe_try=1
+  while ! "$1" --version >/dev/null 2>&1; do
+    if [ "$_wsl_exe_try" -ge 4 ]; then
+      echo "$(basename "$0"): $1 failed to start $_wsl_exe_try times (WSL interop); if this persists, run 'wsl.exe --shutdown' from Windows and reopen the terminal" >&2
+      return 1
+    fi
+    sleep 0.5
+    _wsl_exe_try=$((_wsl_exe_try + 1))
+  done
+  [ "$_wsl_exe_try" -gt 1 ] && echo "$(basename "$0"): $1 started after $_wsl_exe_try attempts (transient WSL interop failure)" >&2
+  return 0
+}

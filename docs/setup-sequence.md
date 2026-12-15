@@ -541,7 +541,15 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       non-interactive shells get it too)
       replaces the old `aws-vault()` shell function so plain `aws-vault ...` on the command line
       transparently calls `aws-vault.exe` — you never need to type the
-      extension.
+      extension. Both it and the `op` wrapper first probe the `.exe` with a
+      side-effect-free `--version`, retrying up to 4 times 0.5s apart
+      (`.chezmoitemplates/wsl-exe-launch-retry.sh.tmpl`): WSL interop
+      occasionally fails to start a Windows process at all (`aws-vault.exe:
+      Invalid argument`, seen during `login-all`), and the real command
+      can't be blindly retried — a failed `aws-vault export` looks the same
+      as a declined 1Password prompt, and re-running it would prompt twice.
+      The probe costs ~0.3s per call; the real command still runs exactly
+      once, even if every probe failed, so its own error is never hidden.
 
       Being a real Windows process cuts both ways: `aws-vault exec
       <profile> -- aws ...` spawns that `aws` child command via a native
