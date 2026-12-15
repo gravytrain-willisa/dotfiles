@@ -1,7 +1,8 @@
 #!/bin/bash
-# Checks the native Windows provisioning scripts (run_onchange_after_0028..0030),
+# Checks the native Windows provisioning scripts (run_onchange_after_0028..0030
+# and 0032), the desktop apps script for macOS/WSL (run_onchange_after_0031),
 # native update-all (dot_config/dotfiles/update-all.ps1.tmpl) and the shared
-# winget.aws_packages list they read alongside the WSL install script and the
+# winget.aws_packages and desktop_apps lists they read alongside the WSL install script and the
 # zsh update-all. Renders the templates for Windows, then (when
 # PowerShell is reachable) runs the Node/Python scripts with -DryRun, which
 # prints planned commands instead of changing anything.
@@ -21,9 +22,10 @@ fail() {
 }
 
 # tools_root is overridden so the dry-run paths prove it comes from the YAML.
-windows_override='{"chezmoi":{"os":"windows","homeDir":"C:/Users/Windows Tools Test"},"windows":{"tools_root":"D:\\Tools Test\\"}}'
+# wsl_distro names one that can't exist, so 0032's dry run always plans it.
+windows_override='{"chezmoi":{"os":"windows","homeDir":"C:/Users/Windows Tools Test"},"windows":{"tools_root":"D:\\Tools Test\\","wsl_distro":"DotfilesTestDistro"}}'
 wsl_override='{"chezmoi":{"os":"linux","kernel":{"osrelease":"6.1.0-microsoft-standard-WSL2"}}}'
-for script in 0028-windows-cli-tools 0029-windows-node 0030-windows-python; do
+for script in 0028-windows-cli-tools 0029-windows-node 0030-windows-python 0032-windows-desktop-apps; do
   chezmoi --source="$root" --override-data "$windows_override" execute-template \
     < "$root/run_onchange_after_$script.ps1.tmpl" > "$tmp/$script.ps1"
   if LC_ALL=C grep -n '[^ -~	]' "$tmp/$script.ps1" >/dev/null; then
@@ -68,7 +70,8 @@ fallback_out="$(WINDIR='C:\WINDOWS' chezmoi --source="$root" --destination="$tmp
   --config="$tmp/no-config.toml" --persistent-state="$tmp/fallback-state.boltdb" \
   --override-data '{"chezmoi":{"os":"windows","homeDir":"C:/Users/Windows Tools Test"}}' diff --no-pager)"
 for target in .gitconfig .config/git/windows-refresh.ps1 .config/dotfiles/update-all.ps1 .local/bin/update-all.cmd \
-  0027-windows-git.ps1 0028-windows-cli-tools.ps1 0029-windows-node.ps1 0030-windows-python.ps1; do
+  0027-windows-git.ps1 0028-windows-cli-tools.ps1 0029-windows-node.ps1 0030-windows-python.ps1 \
+  0032-windows-desktop-apps.ps1; do
   printf '%s\n' "$fallback_out" | grep -Fx "+++ b/$target" >/dev/null || fail "WSL fallback does not apply $target"
 done
 if printf '%s\n' "$fallback_out" | grep -E '^\+\+\+ b/\.(zshrc|zshenv|bash_env|aws|ssh)' >/dev/null; then
@@ -85,6 +88,12 @@ chezmoi --source="$root" --override-data "$wsl_override" execute-template \
 chezmoi --source="$root" --override-data "$wsl_override" execute-template \
   < "$root/dot_zshrc.tmpl" > "$tmp/zshrc"
 bash -n "$tmp/0015.sh"
+chezmoi --source="$root" --override-data "$wsl_override" execute-template \
+  < "$root/run_onchange_after_0031-desktop-apps.sh.tmpl" > "$tmp/0031.sh"
+bash -n "$tmp/0031.sh"
+chezmoi --source="$root" --override-data '{"chezmoi":{"os":"darwin"}}' execute-template \
+  < "$root/run_onchange_after_0031-desktop-apps.sh.tmpl" > "$tmp/0031-darwin.sh"
+bash -n "$tmp/0031-darwin.sh"
 
 # The real YAML's tools_root (outside the user profile) reaches the scripts.
 real_root="$(chezmoi --source="$root" execute-template '{{ .windows.tools_root }}')"
@@ -103,6 +112,24 @@ for id in $ids; do
   grep -F "'$id'," "$tmp/update-all.ps1" >/dev/null || fail "native update-all does not upgrade $id"
 done
 grep -F "'AuthorSoftware.NVMWindows'" "$tmp/update-all.ps1" >/dev/null || fail 'native update-all does not upgrade nvm-windows 2.x'
+
+# Every desktop app reaches its installers and both update-alls; an entry
+# without a key (WSL has no cask) is skipped on that platform.
+app_ids="$(chezmoi --source="$root" execute-template '{{ range .desktop_apps }}{{ if and (hasKey . "winget") .winget }}{{ .winget }} {{ end }}{{ end }}')"
+casks="$(chezmoi --source="$root" execute-template '{{ range .desktop_apps }}{{ if and (hasKey . "cask") .cask }}{{ .cask }} {{ end }}{{ end }}')"
+test -n "$app_ids" || fail 'desktop_apps has no winget IDs'
+test -n "$casks" || fail 'desktop_apps has no casks'
+app_count="$(printf '%s\n' $app_ids | wc -l | tr -d ' ')"
+for id in $app_ids; do
+  grep -F "@{ Id = '$id';" "$tmp/0032-windows-desktop-apps.ps1" >/dev/null || fail "0032 does not install $id"
+  grep -F "install_winget '$id' " "$tmp/0031.sh" >/dev/null || fail "0031 does not install $id on WSL"
+  grep -F "'$id'," "$tmp/update-all.ps1" >/dev/null || fail "native update-all does not upgrade $id"
+done
+for cask in $casks; do
+  grep -F "install_cask '$cask' " "$tmp/0031-darwin.sh" >/dev/null || fail "0031 does not install cask $cask on macOS"
+done
+test "$(grep -c '^install_cask ' "$tmp/0031-darwin.sh")" = "$(printf '%s\n' $casks | wc -l | tr -d ' ')" ||
+  fail '0031 installs a cask for an entry without one'
 # 0015 treats winget's "already installed" (43 through WSL) as success, and
 # still fails on any other winget error.
 mkdir -p "$tmp/stub-bin"
@@ -120,7 +147,31 @@ for case_status in 0:0 43:0 1:1; do
     test "$got" != 0 || fail "0015 succeeded when winget exited $winget_status"
   fi
 done
+# 0031 on WSL: an app `winget list` finds is skipped; otherwise it's
+# installed, 43 (already installed) counts as success, and any other error
+# fails the script after trying the rest.
+printf '#!/bin/sh\necho "$1 $3" >> "$STUB_LOG"\ncase "$1" in list) exit "$STUB_LIST_STATUS" ;; *) exit "$STUB_INSTALL_STATUS" ;; esac\n' > "$tmp/stub-bin/winget.exe"
+for case_status in 0:0:0:0 20:0:0:$app_count 20:43:0:$app_count 20:1:1:$app_count; do
+  IFS=: read -r list_status install_status want want_installs <<< "$case_status"
+  : > "$tmp/stub.log"
+  got=0
+  env -i HOME="$tmp" PATH="$tmp/stub-bin:/usr/bin:/bin" STUB_LOG="$tmp/stub.log" \
+    STUB_LIST_STATUS="$list_status" STUB_INSTALL_STATUS="$install_status" \
+    bash "$tmp/0031.sh" >/dev/null 2>&1 || got=$?
+  installs="$(grep -c '^install ' "$tmp/stub.log" || true)"
+  test "$installs" = "$want_installs" ||
+    fail "0031 ran $installs installs (want $want_installs) with list=$list_status install=$install_status"
+  if [ "$want" = 0 ]; then
+    test "$got" = 0 || fail "0031 failed ($got) with list=$list_status install=$install_status"
+  else
+    test "$got" != 0 || fail "0031 succeeded with list=$list_status install=$install_status"
+  fi
+done
+
 loop="$(grep -F 'for id in Starship.Starship' "$tmp/zshrc")" || fail 'update-all winget loop not found'
+for id in $app_ids; do
+  case "$loop" in *" $id"*) ;; *) fail "update-all does not upgrade desktop app $id" ;; esac
+done
 for id in $ids; do
   case "$loop" in *" $id"*) ;; *) fail "update-all does not upgrade $id" ;; esac
 done
@@ -252,6 +303,16 @@ nvm1_node_out="$(run_dry_in "$tmp/empty" "$nvm1_home" "$tmp/0029-windows-node.ps
 case "$nvm1_node_out" in *'Legacy nvm-windows 1.x is installed'*) ;; *) fail "0029 did not stop for nvm-windows 1.x: $nvm1_node_out" ;; esac
 case "$nvm1_node_out" in *'DRYRUN:'*) fail "0029 planned commands despite nvm-windows 1.x: $nvm1_node_out" ;; esac
 
+# 0032: each desktop app is either found by `winget list` (this machine's
+# real, read-only answer) or planned; the test distro is always planned.
+apps_out="$(run_dry "$tmp/0032-windows-desktop-apps.ps1")"
+for id in $app_ids; do
+  case "$apps_out" in *"install --id $id -e --silent"*|*' is already installed.'*) ;; *) fail "0032 neither found nor planned $id: $apps_out" ;; esac
+done
+test "$(printf '%s\n' "$apps_out" | grep -c -e ' is already installed\.$' -e 'winget.exe install --id ')" = "$app_count" ||
+  fail "0032 did not account for every desktop app: $apps_out"
+expect "$apps_out" 'DRYRUN: wsl.exe --install -d DotfilesTestDistro --no-launch'
+
 python_out="$(run_dry "$tmp/0030-windows-python.ps1")"
 pyenv_home='D:\Tools Test\pyenv\pyenv-win\'
 expect "$python_out" "DRYRUN: set user env PYENV_ROOT=$pyenv_home"
@@ -269,7 +330,7 @@ case "$python_out" in *'pyenv-win.git D:\Tools Test\pyenv'*) ;; *) fail "pyenv-w
 # upgrades, newest patch of each nvm-versions.txt line (stub index) with its
 # globals, the default made nvm's default, reshim, and the pyenv-win pull.
 update_out="$(run_dry_in "$tmp/localappdata-nvm2" 'C:\nvm-test-missing' "$tmp/update-all.ps1" -SkipChezmoiUpdate)"
-for id in $ids AuthorSoftware.NVMWindows; do
+for id in $ids $app_ids AuthorSoftware.NVMWindows; do
   case "$update_out" in *"winget.exe upgrade --id $id -e --silent"*) ;; *) fail "update-all did not plan winget upgrade of $id: $update_out" ;; esac
 done
 case "$update_out" in *'chezmoi'*) fail "update-all ran chezmoi despite -SkipChezmoiUpdate: $update_out" ;; esac

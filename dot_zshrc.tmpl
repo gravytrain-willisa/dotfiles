@@ -812,12 +812,13 @@ update-all() {
   # this repo installs, not `winget upgrade --all`, which would also
   # upgrade unrelated Windows apps the user installed themselves. The
   # AWS/1Password IDs come from winget.aws_packages in
-  # .chezmoidata/dotfiles.yaml; Starship is 0019's alone. `winget upgrade --id` exits non-zero
+  # .chezmoidata/dotfiles.yaml, the desktop apps from desktop_apps there
+  # (run_onchange_after_0031); Starship is 0019's alone. `winget upgrade --id` exits non-zero
   # when a package is already current or not installed — `|| true` so
   # one skip/no-op doesn't stop the rest of update-all.
   if command -v winget.exe >/dev/null 2>&1; then
-    echo "==> winget upgrade (Windows-side CLIs)" >&2
-    for id in Starship.Starship{{ range .winget.aws_packages }} {{ .id }}{{ end }}; do
+    echo "==> winget upgrade (Windows-side CLIs and desktop apps)" >&2
+    for id in Starship.Starship{{ range .winget.aws_packages }} {{ .id }}{{ end }}{{ range .desktop_apps }}{{ if and (hasKey . "winget") .winget }} {{ .winget }}{{ end }}{{ end }}; do
       winget.exe upgrade --id "$id" -e --silent \
         --accept-package-agreements --accept-source-agreements || true
     done
@@ -1103,7 +1104,7 @@ Credential/ secret management:
   dotfiles-env-status               Read-only, non-interactive: report op/aws caches and SSH agent mode.
 
 Updates/maintenance:
-  update-all                        Update chezmoi, Homebrew/Linuxbrew, apt (Linux/ WSL only), SDKMAN, Node patch versions, npm globals, the winget-installed Windows CLIs (WSL only), and the JRebel agent (WSL only).
+  update-all                        Update chezmoi, Homebrew/Linuxbrew, apt (Linux/ WSL only), SDKMAN, Node patch versions, npm globals, the winget-installed Windows CLIs and desktop apps (WSL only), and the JRebel agent (WSL only).
   update-jrebel                     Update just the JRebel agent (WSL only).
   update-node [--all]               Install the newest patch of the default Node version (--all: every version in nvm-versions.txt), carrying over npm globals and pinning `nvm alias default` to it.
   update-python [--all]             Refresh pyenv, install the newest patch of the default Python version (--all: every line in pyenv-versions.txt), upgrade pip, point `pyenv global` at it and upgrade the pip-packages.txt packages.
