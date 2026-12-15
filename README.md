@@ -971,6 +971,16 @@ powershell.exe -NoProfile -Command "(Get-ItemProperty 'HKLM:\SYSTEM\CurrentContr
 (`1` = enforcing, `2` = evaluation, `0` = off). Turning Smart App Control off
 is permanent without a Windows reset, so prefer keeping it on.
 
+**`.../aws-vault.exe: Invalid argument` (or `op.exe: Invalid argument`) from
+`login-all`/`aws-login`, and a re-run works** — a transient WSL interop
+failure to start the Windows process. The `aws-vault`/`op` wrappers now probe
+and retry the launch first, printing `started after N attempts` when that
+saved a run. If it fails every time (`failed to start 4 times`), check
+`echo $WSL_DISTRO_NAME` matches `wsl.exe --list` (a wrong value reproduces
+exactly this error), then run `wsl.exe --shutdown` from Windows and reopen
+the terminal. A persistent failure with Code Integrity event 3077 is Smart App
+Control instead (see above).
+
 **An IDE's own git integration (IntelliJ, VS Code, etc.) gets `Permission
 denied (publickey)` on a WSL project even though `git pull`/`git push` work
 fine from a terminal** — the IDE invokes `git` via `wsl.exe -d <distro> -e
@@ -1199,7 +1209,7 @@ Shell/profile templates -> target files
   dot_config/dotfiles/env.sh.tmpl       -> ~/.config/dotfiles/env.sh (PATH, tool env, login-cache loads; shared by zsh and bash)
   dot_bash_env / dot_bash_profile       -> ~/.bash_env (non-interactive bash via BASH_ENV) / ~/.bash_profile (login bash)
   dot_zprofile                          -> ~/.zprofile (macOS only; re-applies env.sh after path_helper)
-  dot_local/bin/executable_op, _aws-vault, _dotfiles-env-status.tmpl -> ~/.local/bin/ (op/aws-vault wrap the Windows .exe, WSL only)
+  dot_local/bin/executable_op.tmpl, _aws-vault.tmpl, _dotfiles-env-status.tmpl -> ~/.local/bin/ (op/aws-vault wrap the Windows .exe, WSL only)
   dot_gitconfig.tmpl                    -> ~/.gitconfig
   dot_config/git/windows-refresh.ps1.tmpl -> ~/.config/git/windows-refresh.ps1 (native Windows mode)
   dot_config/dotfiles/update-all.ps1.tmpl -> ~/.config/dotfiles/update-all.ps1 (native Windows update-all)

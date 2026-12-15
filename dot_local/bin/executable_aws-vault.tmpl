@@ -1,5 +1,5 @@
 #!/bin/bash
-# Managed by chezmoi — edit dot_local/bin/executable_aws-vault in the dotfiles
+# Managed by chezmoi — edit dot_local/bin/executable_aws-vault.tmpl in the dotfiles
 # source repo, not this file directly. WSL only (ignored elsewhere via
 # .chezmoiignore).
 #
@@ -13,4 +13,6 @@ if ! command -v aws-vault.exe >/dev/null 2>&1; then
   echo "aws-vault: aws-vault.exe not found on PATH (is Windows interop enabled, and is it installed via winget?)" >&2
   exit 127
 fi
+{{ template "wsl-exe-launch-retry.sh.tmpl" . }}
+_wsl_exe_wait_ready aws-vault.exe
 exec aws-vault.exe "$@"
