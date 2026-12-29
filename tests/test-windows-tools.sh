@@ -264,12 +264,43 @@ expect "$node_out" 'DRYRUN: D:\Tools Test\nodejs\v12.22.11\npm.cmd install -g --
 expect "$node_out" 'DRYRUN: C:\nvm-dry-run\nvm.exe use version 26.3.1'
 expect "$node_out" 'DRYRUN: C:\nvm-dry-run\nvm.exe cfg set root=D:\Tools Test\nodejs'
 expect "$node_out" 'DRYRUN: set user env npm_config_cache=D:\Tools Test\cache\npm'
-# 2.x's shim folder follows root to its parent; PATH must name its .nodejs
-# junction there, and shims are recreated after the npm.cmd installs.
-expect "$node_out" 'DRYRUN: prepend to user PATH D:\Tools Test\.nodejs'
+# nvm 2.1.0+ keeps its shim folder beside nvm.exe whatever root is, and shims
+# are recreated after the npm.cmd installs. Nothing installed: nothing to trust.
+expect "$node_out" 'DRYRUN: prepend to user PATH C:\nvm-dry-run\.nodejs'
+case "$node_out" in *'prepend to user PATH D:'*) fail "0029 put the pre-2.1.0 shim folder on PATH: $node_out" ;; esac
+case "$node_out" in *'firewall trust'*) fail "0029 trusted commands that aren't installed: $node_out" ;; esac
 expect "$node_out" 'DRYRUN: C:\nvm-dry-run\utils\sync.exe reshim'
 case "$node_out" in *"invalid version constraint '>=x'"*) ;; *) fail "invalid constraint was not reported: $node_out" ;; esac
 case "$node_out" in *'use version 24'*|*'use version 12'*) fail "only the default version may be activated: $node_out" ;; esac
+
+# With globals installed, 0029 and update-all trust the commands they provide
+# (package.json "bin": map or string, scoped or not), each once, and no others.
+trust_root="$tmp/trust-root"
+add_package() {
+  mkdir -p "$trust_root/nodejs/$1/node_modules/$2"
+  printf '{"name":"%s","bin":%s}\n' "$2" "$3" > "$trust_root/nodejs/$1/node_modules/$2/package.json"
+}
+for version in v26.3.1 v24.11.0; do
+  add_package "$version" @openai/codex '"bin/codex.js"'
+  add_package "$version" gulp-cli '{"gulp":"bin/gulp.js"}'
+  add_package "$version" npm-check-updates '{"npm-check-updates":"cli.js","ncu":"cli.js"}'
+  add_package "$version" not-in-manifest '{"stranger":"cli.js"}'
+done
+trust_root_json="$(native_path "$trust_root" | sed 's/\\/\\\\/g')"
+trust_override="{\"chezmoi\":{\"os\":\"windows\",\"homeDir\":\"C:/Users/Windows Tools Test\"},\"windows\":{\"tools_root\":\"$trust_root_json\",\"wsl_distro\":\"DotfilesTestDistro\"}}"
+chezmoi --source="$root" --override-data "$trust_override" execute-template \
+  < "$root/run_onchange_after_0029-windows-node.ps1.tmpl" > "$tmp/trust-node.ps1"
+chezmoi --source="$root" --override-data "$trust_override" execute-template \
+  < "$root/dot_config/dotfiles/update-all.ps1.tmpl" > "$tmp/trust-update-all.ps1"
+trust_line='nvm.exe firewall trust module add codex gulp ncu npm-check-updates'
+trust_out="$(run_dry "$tmp/trust-node.ps1")"
+expect "$trust_out" "DRYRUN: C:\\nvm-dry-run\\$trust_line"
+trust_update_out="$(run_dry_in "$tmp/empty" 'C:\nvm-test-missing' "$tmp/trust-update-all.ps1" -SkipChezmoiUpdate)"
+expect "$trust_update_out" "DRYRUN: C:\\nvm-dry-run\\$trust_line"
+
+# An nvm older than 2.1.0 still uses the shim folder beside root.
+sed 's/(& $Nvm --version) -join/"v2.0.1" -join/' "$tmp/node-fixture.ps1" > "$tmp/node-old-nvm.ps1"
+expect "$(run_dry "$tmp/node-old-nvm.ps1")" 'DRYRUN: prepend to user PATH D:\Tools Test\.nodejs'
 
 # The real manifests render and dry-run too.
 real_node_out="$(run_dry "$tmp/0029-windows-node.ps1")"
@@ -338,6 +369,7 @@ expect "$update_out" "DRYRUN: $nvm2_exe install version 26.3.1"
 expect "$update_out" "DRYRUN: $nvm2_exe use version 26.3.1"
 case "$update_out" in *'D:\Tools Test\nodejs\v26.3.1\npm.cmd install -g --allow-scripts='*) ;; *) fail "update-all did not install globals into the new patch: $update_out" ;; esac
 expect "$update_out" "DRYRUN: ${nvm2_exe%\\nvm.exe}\\utils\\sync.exe reshim"
+expect "$update_out" "DRYRUN: prepend to user PATH ${nvm2_exe%\\nvm.exe}\\.nodejs"
 case "$update_out" in *'npm-check-updates not installed, skipping'*) ;; *) fail "update-all did not skip ncu for versions without it: $update_out" ;; esac
 case "$update_out" in *'-C D:\Tools Test\pyenv pull --ff-only'*) ;; *) fail "update-all did not pull pyenv-win: $update_out" ;; esac
 expect "$update_out" 'DRYRUN: C:\pyenv-dry-run\python.exe D:\Tools Test\pyenv\.github\scripts\update_versions_cache.py'

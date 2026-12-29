@@ -1728,14 +1728,13 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       `<root>\cache\npm`: Node versions plus their global `node_modules`
       run to hundreds of MB of small files, which shouldn't ride along in
       profile backups. Only the small `nvm.exe` install stays in the
-      profile. 2.x keeps its runtime data in the root's **parent** (so
-      `windows.tools_root` itself): a `.shim` folder holding `node`/`npm`/
-      `npx` and a shim per global command, reached through a `.nodejs`
-      junction that must be on `PATH`, plus `proxy.exe` and a `.verify`
-      folder owned by Administrators. Changing `root` doesn't touch `PATH`,
-      which still names the installer's `<nvm dir>\.nodejs`, a stale shim
-      folder holding only `node.exe`, so the script swaps that entry for
-      `<tools_root>\.nodejs`. Globals go
+      profile. `node`/`npm`/`npx` and each global command run through shims
+      in a `.shim` folder, reached through a `.nodejs` junction that must be
+      on `PATH`. nvm 2.1.0+ always keeps it beside `nvm.exe`; earlier 2.x
+      kept it in the root's **parent** (so `windows.tools_root` itself). The
+      script picks by `nvm --version` and takes the other one off `PATH`;
+      `update-all` does the same, since its `winget upgrade` can cross
+      2.1.0. The old folder's files are left in place, unused. Globals go
       in through each version's own `npm.cmd` with the same major-version
       constraint rules as item 9, rather than by switching versions with
       `nvm use` for each. Only the `default` version is made nvm's default
@@ -1743,8 +1742,15 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       when `nvm default --json` shows something else. nvm only creates a
       global command's shim (`claude.exe`, ...) when the install goes through
       its own npm proxy, which the per-version `npm.cmd` bypasses, so the
-      script then runs nvm's `utils\sync.exe reshim`. Corepack isn't enabled
-      (item 8 does on Unix).
+      script then runs nvm's `utils\sync.exe reshim`. nvm's "NVM Firewall"
+      also signs each command's launcher and prompts for or blocks one that
+      changed, which those installs do, so just before that the script runs
+      `nvm firewall trust module add` with the commands the
+      `node-globals.txt` packages provide (read from each `package.json`'s
+      `bin`: `gulp-cli` provides `gulp`). That re-signs them in every Node
+      version, which `reshim` alone doesn't, at the cost of nvm no longer
+      questioning later changes to them; globals not in the manifest stay
+      untrusted. Corepack isn't enabled (item 8 does on Unix).
     - [`run_onchange_after_0030-windows-python.ps1.tmpl`](../run_onchange_after_0030-windows-python.ps1.tmpl)
       embeds `pyenv-versions.txt` and `pip-packages.txt`. pyenv-win has no
       winget package, so it is `git clone`d (Git is already a prerequisite)
@@ -1808,7 +1814,7 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     packages (not the previous patch's, unlike Unix nvm's
     `--reinstall-packages-from`), and the `default` one made nvm's default;
     `npm-check-updates` minor/patch updates per version, majors only listed,
-    as item 25 does, then `reshim`; and `git pull --ff-only` of pyenv-win
+    as item 25 does, then the same trust and `reshim` as `0029`; and `git pull --ff-only` of pyenv-win
     plus the same version-list refresh; then, as item 25's
     `update-python --all`, the newest patch of each minor line of
     `pyenv-versions.txt` (resolved against that freshly refreshed list), pip
@@ -1816,7 +1822,7 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     `pip-packages.txt` packages. One
     failing step doesn't stop the others; it exits 1 at the end if any
     failed. The Node helpers it shares with `0029` (version resolution,
-    constraint matching, global installs, setting the default) live in
+    constraint matching, global installs, shims and trust, setting the default) live in
     `windows-provision.ps1.tmpl`, and it takes `-DryRun` like the scripts.
     Where Smart App Control blocks the unsigned `chezmoi.exe` (detected by
     running `chezmoi --version` and catching its "Application Control policy"
