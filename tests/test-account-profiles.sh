@@ -360,9 +360,10 @@ rc=0"
   session personal/site; mv $hist/$(k projects-personal/site) $W/sitehist; cp $hist/$(k personal/site)/s.jsonl $own/
   eq "a finished copy does not stand in the way of the rest" "$(mv_ $H/personal personal --go | tail -1) $(names $hist | grep -c ' projects-personal-site ')" "rc=0 1"
   H=$W/homem2; hist=$H/.claude/projects; mkdir -p $H/Projects/personal-site $H/projects-personal/site; session Projects/app; session Projects/personal-site
+  mkdir -p $H/Projects/personal-memo $H/projects-personal/memo $hist/$(k Projects/personal-memo)/memory
   mkdir -p $H/x; echo "{\"cwd\":\"$H/projects-personal/site\"}" > $hist/$(k Projects/personal-site)/other.jsonl
-  has "history shared with a folder elsewhere: left alone" "$(mv_ $H/projects gravytrain --go)" "left alone, it has sessions of a folder elsewhere too: $hist/$(k Projects/personal-site)"
-  eq "a folder with a capital: its history comes along" "$(ls $H | tr '\n' ' ')$(names $hist)" "Projects projects-gravytrain projects-personal x Projects-personal-site projects-gravytrain-app "
+  eq "history shared with a folder elsewhere, sessions or only a memory: left alone" "$(mv_ $H/projects gravytrain --go | grep -c 'left alone, it belongs to a folder elsewhere too: .*Projects-personal-\(site\|memo\)$')" 2
+  eq "a folder with a capital: its history comes along" "$(ls $H | tr '\n' ' ')$(names $hist)" "Projects projects-gravytrain projects-personal x Projects-personal-memo Projects-personal-site projects-gravytrain-app "
 ) > $W/m1 2>&1 &
 wait; { cat $W/r0; echo "== which account each shell gets"; cat $W/c? $W/d1; echo "== agents and apps"; cat $W/d2 $W/o1 $W/l1 $W/k1 $W/m1 $W/e1 $W/g? $W/f1; } 2>/dev/null | tee $W/all
 if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 162 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi

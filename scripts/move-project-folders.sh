@@ -106,27 +106,35 @@ fi
 # alone does not tell ~/projects/personal-x from ~/projects-personal/x. The folders that
 # its sessions ran in do; one with only a memory goes by the folders there are. Both of
 # those would even share one history.
-key() { printf '%s' "$1" | LC_ALL=C sed 's/[^A-Za-z0-9]/-/g'; }
+key() { local LC_ALL=C; printf '%s' "${1//[!A-Za-z0-9]/-}"; }
 history="$home/.claude/projects"
 belongs() { # <history folder>: yes, no, mixed or unsure
-  local wanted dir seen="" ours="" theirs="" p
-  wanted="$(basename "$1")"
+  local h="$1" wanted dir seen="" ours="" theirs="" p
+  wanted="$(basename "$h")"
   while IFS= read -r dir; do
     [ -n "$dir" ] || continue
     seen=1
-    [ "$history/$(key "$dir")" -ef "$1" ] || continue # not by name: a Mac ignores capitals
+    [ "$history/$(key "$dir")" -ef "$h" ] || continue # not by name: a Mac ignores capitals
     case "$dir/" in "$from"/*) ours=1 ;; *) theirs=1 ;; esac
   done <<EOF
-$(find "$1" -maxdepth 1 -name '*.jsonl' -exec grep -ho '"cwd":"[^"]*"' {} + 2>/dev/null | sort -u | sed 's/^"cwd":"//;s/"$//')
+$(find "$h" -maxdepth 1 -name '*.jsonl' -exec grep -ho '"cwd":"[^"]*"' {} + 2>/dev/null | sort -u | sed 's/^"cwd":"//;s/"$//')
 EOF
-  case "$ours$theirs:$ours" in
-  11:1) echo mixed; return ;;
-  1:1) echo yes; return ;;
+  if [ -z "$seen" ]; then
+    set -- "$from" "$from"-*
+    for p in $profiles; do set -- "$@" "$home/projects-$p"; done
+    for p in "$@"; do
+      for dir in "$p" "$p"/* "$p"/*/*; do
+        if [ -d "$dir" ] && [ "$history/$(key "$dir")" -ef "$h" ]; then
+          if [ "$p" = "$from" ]; then ours=1; else theirs=1; fi
+        fi
+      done
+    done
+  fi
+  case "$ours,$theirs" in
+  1,1) echo mixed; return ;;
+  1,) echo yes; return ;;
   esac
   [ -z "$seen" ] || { echo no; return; }
-  for dir in "$from" "$from"/* "$from"/*/*; do
-    if [ -d "$dir" ] && [ "$history/$(key "$dir")" -ef "$1" ]; then echo yes; return; fi
-  done
   for p in $profiles; do
     case "$wanted-" in "$(key "$home/projects-$p")"-*) echo no; return ;; esac
   done
@@ -141,7 +149,7 @@ for h in "$history/$old" "$history/$old"[!A-Za-z0-9]*; do
   case "$(belongs "$h")" in
   no) continue ;;
   unsure) echo "  left alone, not clear which folder it is of: $h"; continue ;;
-  mixed) echo "  left alone, it has sessions of a folder elsewhere too: $h"; continue ;;
+  mixed) echo "  left alone, it belongs to a folder elsewhere too: $h"; continue ;;
   esac
   h="$(basename "$h")"
   new="$(key "$to")${h#"$old"}"
