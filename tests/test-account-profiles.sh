@@ -8,6 +8,7 @@
 # minute in all. Needs direnv and nvm.
 [ "$(uname)" = Darwin ] || { echo "SKIPPED: needs macOS (sandbox-exec, script)"; exit 0; }
 exec </dev/null
+unset ${!GIT_@} # started by Git, for example from a hook, it would work on that repository
 # The system refuses to start the real login tools from anywhere below, whatever PATH says.
 [ -n "$PROFILES_TEST_BOXED" ] || PROFILES_TEST_BOXED=1 exec sandbox-exec -p '(version 1)(allow default)(deny process-exec (regex #"^/(opt/homebrew|usr/local|Applications|Users)/.*/(op|aws|aws-vault|gh|claude|codex|agy|docker|opencode|t3)$") (literal "/bin/launchctl"))' /bin/bash "$0" "$@"
 R="$(cd "${1:-$(dirname "$0")/..}" && pwd -P)" || exit 1
@@ -335,6 +336,8 @@ rc=0"
   has "a folder elsewhere: refused" "$(mv_ $H/projects/app personal --go)" "is not directly in your home folder"
   touch $W/claude-runs
   has "Claude still running: refused" "$(mv_ $H/projects gravytrain --go)" "Claude Code is running"; rm $W/claude-runs
+  printf '#!/bin/sh\necho /x/claude; exec /usr/bin/seq 100000\n' > $W/mbin/ps.long; chmod +x $W/mbin/ps.long; mv $W/mbin/ps $W/mbin/ps.short; mv $W/mbin/ps.long $W/mbin/ps
+  has "the same among many programs" "$(mv_ $H/projects gravytrain --go)" "Claude Code is running"; mv $W/mbin/ps.short $W/mbin/ps
   (cd $H/projects/app && exec sleep 60) 2>/dev/null & sleep 1
   has "a program still in the folder: refused" "$(mv_ $H/projects gravytrain --go)" "$! $H/projects/app"; kill $!; wait $! 2>/dev/null
   mkdir -p $H/projects-gravytrain/x
@@ -350,8 +353,15 @@ rc=0"
   eq "after an interruption: finished" "$(list)" "$after"
   session projects/app
   has "history at both names: said, and both stay" "$(mv_ $H/projects gravytrain --go) $(names $hist)" "projects-app projects-gone projects-gravytrain projects-gravytrain-app"
-  mkdir -p $H/.account-profiles/personal/claude/projects/$(k projects-personal/site).partial/junk; mv_ $H/personal personal --go >/dev/null
+  own=$H/.account-profiles/personal/claude/projects/$(k projects-personal/site); mkdir -p $own
+  has "the other profile has a different history there: said, and both stay" "$(mv_ $H/personal personal --go) $(names $hist)" "rc=1 personal-site "; rmdir $own; mkdir -p $own.partial/junk; mv_ $H/personal personal --go >/dev/null
   eq "another profile gets a copy for its own Claude" "$(readlink $H/personal) $(cd $H/.account-profiles/personal/claude/projects; find . -type f | sed "s/$(k '')//") $(cmp $H/.account-profiles/personal/claude/projects/*/s.jsonl $hist/$(k projects-personal/site)/s.jsonl && echo same)" "projects-personal ./projects-personal-site/s.jsonl same"
+  session personal/site; mv $hist/$(k projects-personal/site) $W/sitehist; cp $hist/$(k personal/site)/s.jsonl $own/
+  eq "a finished copy does not stand in the way of the rest" "$(mv_ $H/personal personal --go | tail -1) $(names $hist | grep -c ' projects-personal-site ')" "rc=0 1"
+  H=$W/homem2; hist=$H/.claude/projects; mkdir -p $H/Projects/personal-site $H/projects-personal/site; session Projects/app; session Projects/personal-site
+  mkdir -p $H/x; echo "{\"cwd\":\"$H/Projects-personal/site\"}" > $hist/$(k Projects/personal-site)/other.jsonl
+  has "history shared with a folder elsewhere: left alone" "$(mv_ $H/projects gravytrain --go)" "left alone, it has sessions of a folder elsewhere too: $hist/$(k Projects/personal-site)"
+  eq "a folder with a capital: its history comes along" "$(ls $H | tr '\n' ' ')$(names $hist)" "Projects projects-gravytrain projects-personal x Projects-personal-site projects-gravytrain-app "
 ) > $W/m1 2>&1 &
 wait; { cat $W/r0; echo "== which account each shell gets"; cat $W/c? $W/d1; echo "== agents and apps"; cat $W/d2 $W/o1 $W/l1 $W/k1 $W/m1 $W/e1 $W/g? $W/f1; } 2>/dev/null | tee $W/all
-if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 157 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi
+if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 162 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi

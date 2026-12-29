@@ -35,6 +35,17 @@ home="$(cd "$HOME" && pwd -P)" # how programs name it
 parent="$(cd "$(dirname "$1")" 2>/dev/null && pwd -P)" || die "no such folder: $1"
 name="$(basename "$1")"
 [ "$parent" = "$home" ] || die "$1 is not directly in your home folder"
+if [ -e "$home/$name" ] || [ -L "$home/$name" ]; then
+  # As it is spelled on disk: on a Mac ~/projects also finds ~/Projects, but Claude's
+  # history goes by the real name.
+  spelled="$(ls -A "$home" | grep -ixF -- "$name" || true)"
+  case "
+$spelled
+" in *"
+$name
+"*) ;; *) name="${spelled%%
+*}" ;; esac
+fi
 from="$home/$name"
 to="$home/projects-$profile"
 [ "$from" != "$to" ] || die "$from already has its profile's name"
@@ -62,6 +73,12 @@ users_of_folder() {
   done
 }
 
+# Not pgrep: on macOS that leaves out the programs that this was started from. And not
+# grep -q: that ends early, which pipefail takes for a failure.
+if ps -axo comm= | grep -E '(^|/)claude$' >/dev/null; then
+  not_yet "Claude Code is running and would go on writing to the old history. Quit it first; T3 Code and IDEs start it too"
+fi
+
 echo "Folder:"
 [ ! -L "$to" ] || die "$to is a link; it must be a real folder, or not exist yet"
 if [ -L "$from" ]; then
@@ -75,10 +92,6 @@ else
     busy="$(users_of_folder)"
     [ -z "$busy" ] || not_yet "these programs are still in there; quit them first (a terminal: cd ~):
 $busy"
-    # Not pgrep: on macOS that leaves out the programs that this was started from.
-    if ps -axo comm= | grep -qE '(^|/)claude$'; then
-      not_yet "Claude Code is running and would go on writing to the old history. Quit it first; T3 Code and IDEs start it too"
-    fi
     [ ! -e "$to" ] || run rmdir "$to" # an apply made it
     run mv "$from" "$to"
   elif [ -e "$from" ]; then
@@ -91,19 +104,24 @@ fi
 
 # Claude's name for a folder is its path with every other character as "-", so the name
 # alone does not tell ~/projects/personal-x from ~/projects-personal/x. The folders that
-# its sessions ran in do; one with only a memory goes by the folders there are.
+# its sessions ran in do; one with only a memory goes by the folders there are. Both of
+# those would even share one history.
 key() { printf '%s' "$1" | LC_ALL=C sed 's/[^A-Za-z0-9]/-/g'; }
-belongs() { # <history folder>: yes, no, or unsure
-  local wanted dir seen="" p
+belongs() { # <history folder>: yes, no, mixed or unsure
+  local wanted dir seen="" ours="" theirs="" p
   wanted="$(basename "$1")"
   while IFS= read -r dir; do
     [ -n "$dir" ] || continue
     seen=1
     [ "$(key "$dir")" = "$wanted" ] || continue
-    case "$dir/" in "$from"/*) echo yes; return ;; esac
+    case "$dir/" in "$from"/*) ours=1 ;; *) theirs=1 ;; esac
   done <<EOF
 $(find "$1" -maxdepth 1 -name '*.jsonl' -exec grep -ho '"cwd":"[^"]*"' {} + 2>/dev/null | sort -u | sed 's/^"cwd":"//;s/"$//')
 EOF
+  case "$ours$theirs:$ours" in
+  11:1) echo mixed; return ;;
+  1:1) echo yes; return ;;
+  esac
   [ -z "$seen" ] || { echo no; return; }
   for dir in "$from" "$from"/* "$from"/*/*; do
     if [ -d "$dir" ] && [ "$(key "$dir")" = "$wanted" ]; then echo yes; return; fi
@@ -123,6 +141,7 @@ for h in "$history/$old" "$history/$old"[!A-Za-z0-9]*; do
   case "$(belongs "$h")" in
   no) continue ;;
   unsure) echo "  left alone, not clear which folder it is of: $h"; continue ;;
+  mixed) echo "  left alone, it has sessions of a folder elsewhere too: $h"; continue ;;
   esac
   h="$(basename "$h")"
   new="$(key "$to")${h#"$old"}"
@@ -130,7 +149,13 @@ for h in "$history/$old" "$history/$old"[!A-Za-z0-9]*; do
     # This profile's own Claude has another history. The normal one keeps its copy too:
     # threads that T3 Code already has go on there.
     own="$home/.account-profiles/$profile/claude/projects"
-    if [ ! -e "$own/$new" ]; then
+    if [ -e "$own/$new" ]; then
+      if ! diff -r "$history/$h" "$own/$new" >/dev/null 2>&1; then # not our finished copy
+        echo "  both exist, so merge them by hand: $history/$h and $own/$new" >&2
+        rc=1
+        continue
+      fi
+    else
       run mkdir -p "$own"
       [ ! -e "$own/$new.partial" ] || run rm -rf "$own/$new.partial" # of an interrupted run
       run cp -Rp "$history/$h" "$own/$new.partial"

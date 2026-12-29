@@ -217,7 +217,8 @@ rename its history folders in `~/.claude/projects` back.
   script or bash it doesn't.
 - An expired login stays in programs that already had it until they restart.
 - Reading another owner's repository over HTTPS uses the system keychain, whatever the
-  profile. Pushing to GitHub never does (item 23 in [setup-sequence.md](setup-sequence.md)).
+  profile. Pushing to GitHub doesn't, unless a remote was given its own HTTPS push URL
+  (item 23 in [setup-sequence.md](setup-sequence.md)).
 - On WSL `aws-vault.exe` reads its vault from Windows variables, so a profile's own
   `op_vault_id` has no effect there.
 - An AWS profile named nowhere in `.chezmoidata/dotfiles.yaml` can be used from any

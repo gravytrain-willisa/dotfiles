@@ -120,6 +120,8 @@ git -C "$tmp/urls" remote add https https://github.com/nemiseph/repo.git
 git -C "$tmp/urls" remote add other-https https://github.com/someone/repo.git
 [ "$(GIT_CONFIG_GLOBAL="$tmp/gitconfig" git -C "$tmp/urls" remote get-url other-https)" = 'https://github.com/someone/repo.git' ]
 [ "$(GIT_CONFIG_GLOBAL="$tmp/gitconfig" git -C "$tmp/urls" remote get-url --push other-https)" = 'git@github.com:someone/repo.git' ]
+git -C "$tmp/urls" remote set-url --push personal https://github.com/nemiseph/repo.git
+[ "$(GIT_CONFIG_GLOBAL="$tmp/gitconfig" git -C "$tmp/urls" remote get-url --push personal)" = 'git@github.com-nemiseph:nemiseph/repo.git' ]
 git -C "$tmp/urls" remote add other-host https://example.test/nemiseph/repo.git
 [ "$(GIT_CONFIG_GLOBAL="$tmp/gitconfig" git -C "$tmp/urls" remote get-url --push other-host)" = 'https://example.test/nemiseph/repo.git' ]
 

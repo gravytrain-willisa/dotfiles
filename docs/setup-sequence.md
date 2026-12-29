@@ -1304,7 +1304,9 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     blocked (`protocol.https.allow = never` would do that): Homebrew's taps,
     nvm, editor and agent plugins, and public clones all use it. A URL with a
     token in it (`https://x-access-token:...@github.com/`) isn't matched
-    either.
+    either. Nor is a separate push URL that someone set to HTTPS
+    (`git remote set-url --push`), because Git only applies `pushInsteadOf` to
+    remotes without one; those of the configured owners do become SSH.
 
     `git.sign_commits: true` enables SSH signing for every commit. Each
     generated profile points `user.signingkey` to a public key named from its
