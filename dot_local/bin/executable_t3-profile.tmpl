@@ -1,0 +1,48 @@
+#!/bin/bash
+# Managed by chezmoi — edit dot_local/bin/executable_t3-profile.tmpl in the dotfiles
+# source repo, not this file directly.
+#
+# t3-profile <profile>           run that profile's own T3 Code environment (a server)
+# t3-profile <profile> pair      print a one-time link that adds it to the T3 Code app
+# t3-profile <profile> restart   macOS: restart it, for example after a T3 Code update
+#
+# The T3 Code app itself uses the default account profile. A profile with a t3_port in
+# .chezmoidata/dotfiles.yaml gets a second environment beside it: own data, own
+# accounts, same app window. On macOS launchd keeps it running (run_after_0036).
+# DOTFILES_PROFILE_PIN makes every shell in it use the profile, whatever the folder.
+name="${1:-}"
+case "$name" in
+{{- range $name, $x := .profiles.list }}{{ with get $x "t3_port" }}
+"{{ $name }}") port={{ . }} ;;
+{{- end }}{{ end }}
+*)
+  echo "usage: t3-profile <profile> [pair|restart]; profiles with a t3_port:{{ range $name, $x := .profiles.list }}{{ if hasKey $x "t3_port" }} {{ $name }}{{ end }}{{ end }}" >&2
+  exit 64 ;;
+esac
+
+# Nothing of the T3 Code or profile this was typed in, also if that is the same profile:
+# a stamp that matches none makes env.sh drop every inherited login and folder.
+unset DOTFILES_PROFILE ${!T3CODE_@}
+export DOTFILES_PROFILE_APPLIED=none
+export DOTFILES_PROFILE_PIN="$name"
+cd "$HOME/projects-$name" 2>/dev/null || cd "$HOME" || exit 1
+. "$HOME/.config/dotfiles/env.sh"
+if [ "${DOTFILES_PROFILE:-}" != "$name" ] || [ "${T3CODE_HOME:-}" != "$HOME/.account-profiles/$name/t3" ]; then
+  echo "t3-profile: env.sh did not switch to '$name'; not starting T3 Code with other accounts" >&2
+  exit 1
+fi
+
+t3="$HOME/.t3/bin/t3" # the macOS app writes this one; elsewhere T3's installer does
+[ -x "$t3" ] || t3="$(command -v t3)" || {
+  echo "t3-profile: T3 Code is not installed, or its app has not been opened yet" >&2
+  exit 127
+}
+
+case "${2:-}" in
+"") exec "$t3" serve --base-dir "$T3CODE_HOME" --host 127.0.0.1 --port "$port" ;;
+pair) exec "$t3" pair --base-dir "$T3CODE_HOME" ;;
+{{- if eq .chezmoi.os "darwin" }}
+restart) exec launchctl kickstart -k "gui/$(id -u)/dotfiles.t3.$name" ;;
+{{- end }}
+*) echo "t3-profile: unknown command '$2'" >&2; exit 64 ;;
+esac

@@ -34,6 +34,7 @@ git:
 # Adding one, for example a client, is one line: `acme: {}`. Settings, all optional:
 #   aws_profile    aws-vault profile that login-all signs in to; other profiles can't use it
 #   git_owner      Git identity in its folder when no remote matches git.ssh_accounts
+#   t3_port        gives it its own T3 Code environment on this local port (`t3-profile`)
 #   op_account_id, op_vault_id   its own 1Password account; otherwise the one in `1password`
 profiles:
   default: gravytrain
@@ -42,6 +43,7 @@ profiles:
       aws_profile: gravytrain
     personal:
       git_owner: nemiseph
+      t3_port: 3783
 
 aws:
   default_region: eu-west-2

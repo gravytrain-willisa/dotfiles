@@ -2056,6 +2056,14 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       a link to it on a new machine. It never moves an existing `~/projects`:
       [`scripts/move-project-folders.sh`](../scripts/move-project-folders.sh)
       does, by hand, because Claude Code's history has to come along.
+    - **T3 Code**: the app has one set of accounts, but can connect to several
+      environments. `~/.local/bin/t3-profile` runs one with a profile's
+      accounts and `DOTFILES_PROFILE_PIN`, which every shell in it follows
+      whatever its folder. It refuses to start if `env.sh` didn't switch. On
+      macOS `run_after_0036` writes one launchd agent per `t3_port`, because
+      `t3 service install` knows only one service and passes no variables on. An
+      agent that doesn't stop keeps its file, and the apply fails, so that the
+      next one tries again.
     - **Mistakes stop the apply**
       ([`validate-profiles.tmpl`](../.chezmoitemplates/validate-profiles.tmpl)):
       an unknown setting or name could otherwise put a shell on the wrong

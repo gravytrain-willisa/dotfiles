@@ -2,7 +2,8 @@
 
 Gravytrain's accounts are the default everywhere this repo is used. Any number of
 other profiles (`personal`, a client) exist beside it on the same OS user, each with
-its own AI, GitHub, 1Password and AWS logins, project folder and clone list. The folder you work in
+its own AI, GitHub, 1Password and AWS logins, project folder and clone list, and if
+wanted its own T3 Code environment in the same T3 window. The folder you work in
 selects the profile, so mix-ups are prevented without thinking about it.
 
 It prevents accidents; it is not a wall against a hostile process of the same user.
@@ -20,12 +21,13 @@ profiles:
       aws_profile: gravytrain
     personal:
       git_owner: nemiseph
+      t3_port: 3783
     # acme: {}      a client: one line, `chezmoi apply`, sign in
 ```
 
 | | Default profile (`gravytrain`) | Every other profile `<name>` |
 |---|---|---|
-| Used in | every folder not in the next column | `~/projects-<name>`, `~/.account-profiles/<name>` |
+| Used in | every folder not in the next column | `~/projects-<name>`, `~/.account-profiles/<name>`, and everything inside its T3 Code environment |
 | Claude, Codex, Antigravity, OpenCode, `gh` | the tools' normal folders | `~/.account-profiles/<name>/...` |
 | Repositories | `~/projects`, a link to `~/projects-gravytrain` | `~/projects-<name>` |
 | Clone list | `git-repos.txt` | `git-repos-<name>.txt` |
@@ -38,6 +40,7 @@ Settings of a profile, all optional:
 |---|---|
 | `aws_profile` | The aws-vault profile that `login-all` signs in to. Refused in every other profile |
 | `git_owner` | Git identity in its folder when no remote belongs to a configured owner; one of `git.ssh_accounts` |
+| `t3_port` | Gives it its own T3 Code environment on this local port |
 | `op_account_id`, `op_vault_id` | Its own 1Password account, both or neither. Without them it uses the one in `1password` |
 
 A mistake in the list stops `chezmoi apply`.
@@ -46,13 +49,15 @@ Two profiles never share a saved login. The stamp in its file name is a fingerpr
 the profile's accounts: its `op-env-vars` list, its 1Password account, the CodeArtifact
 settings and which profile owns which AWS login. When one of those changes, the old
 login isn't found any more, the apply deletes it, and that profile needs `login-all`
-once. A new `git_owner`, another profile's list, or any other update of
+once. A new `t3_port` or `git_owner`, another profile's list, or any other update of
 the dotfiles changes nothing.
 
 ## How a shell chooses
 
 In this order:
 
+1. **Pinned**: `DOTFILES_PROFILE_PIN`, set only by `t3-profile`. Everything inside a
+   profile's T3 Code environment has that profile, terminals included, whatever the folder.
 1. **The shell it was started from.** An agent's shells keep its account wherever they
    `cd`. A terminal (interactive, on a tty) skips this and starts afresh.
 1. **The folder**, otherwise the default. An open zsh terminal switches when a `cd`
@@ -86,6 +91,26 @@ right account too:
 The prompt starts with the profile (`👤 gravytrain ~/projects ...`), and
 `dotfiles-env-status` shows it with its logins.
 
+## T3 Code
+
+T3 Code can connect one app window to several environments, each a server with its own
+data, projects, threads, settings and provider sign-ins. The app's own one is
+Gravytrain's. A profile with a `t3_port` gets a second one on this machine:
+
+| Command | |
+|---|---|
+| `t3-profile <profile>` | Runs it with that profile's accounts, on 127.0.0.1 only |
+| `t3-profile <profile> pair` | Prints a one-time link that adds it to the app, under Settings |
+| `t3-profile <profile> restart` | macOS: restarts it, for example after a T3 Code update |
+
+On macOS launchd starts it at login and keeps it running
+([`run_after_0036`](../run_after_0036-account-profiles.sh.tmpl) writes the agent; the
+errors are in `~/.account-profiles/<profile>/t3/launchd.log`). On WSL run it by hand.
+
+In the Gravytrain environment an agent working in a personal project keeps the
+Gravytrain AI account, while its shells use the personal `gh`. Use the Personal
+environment for those projects.
+
 ## API keys or sign-in links?
 
 Sign in for the AI subscriptions, and use 1Password for the rest. API keys don't use
@@ -118,7 +143,9 @@ user's entry in the keychain. Give the second profile a `GH_TOKEN` instead.
    (`op-env-vars.txt` for Gravytrain).
 4. `chezmoi apply`, open a new terminal, `cd-projects <profile>`, `login-all`. Only that
    profile's shells get it.
-5. Restart the programs that should see it: the T3 Code app and IDEs for Gravytrain.
+5. Restart the programs that should see it: the T3 Code app and IDEs for Gravytrain,
+   `t3-profile <profile> restart` for a profile with a `t3_port` (WSL: Ctrl-C and start
+   it again).
 
 ### A client with its own AWS account
 
@@ -180,18 +207,30 @@ order matters:
    `dotfiles-env-status`, `gh api user --jq .login`, `claude auth status`, `codex login
    status` and `agy login --status`.
 7. Only now start T3 Code and the IDEs. T3's providers must show the work accounts.
+8. On macOS the environment runs already, unless the T3 Code app was never opened before:
+   then open it once and `chezmoi apply` again. On WSL start it in a terminal of its own:
+   `t3-profile personal`. Then `t3-profile personal pair`, and add the link in T3 Code under Settings as a new
+   environment. macOS reports a new background item. Its providers must show the
+   personal accounts, and in its terminal `echo $DOTFILES_PROFILE` must say `personal`,
+   also after `cd ~`. Add the personal projects there and remove them from the first
+   environment.
 
 On WSL do the same; on native Windows only sign in with the work accounts.
 
 After a change to the list, open new terminals and restart running agents. To remove or
-rename a profile: sign out in it; close its terminals and agents; remove it from the list and apply. Its
+rename a profile: sign out in it, remove its `t3_port` and apply, which on macOS stops its
+T3 Code environment. On WSL stop that yourself first (Ctrl-C where it runs): left running,
+its shells would use Gravytrain's accounts; close its terminals and agents; remove it from the list and apply. Its
 folders stay, and count as Gravytrain's from then on.
 
 ### Undoing it
 
+Remove every `t3_port` and apply, which stops and removes the launchd agents
+(`launchctl list | grep dotfiles.t3` shows none). On WSL stop the environments by hand.
+
 Quit T3 Code, IDEs and agents, revert the change, apply, open a new terminal and run
 `login-all`. chezmoi leaves these behind, so delete them: `~/.local/bin/gh`,
-`~/.local/bin/opencode`, the `op-env-vars-<name>.txt` and
+`~/.local/bin/opencode`, `~/.local/bin/t3-profile`, the `op-env-vars-<name>.txt` and
 `git-repos-<name>.txt` in `~/.config/dotfiles`, and the saved logins that this lists:
 
 ```bash
@@ -224,6 +263,5 @@ rename its history folders in `~/.claude/projects` back.
   `op_vault_id` has no effect there.
 - An AWS profile named nowhere in `.chezmoidata/dotfiles.yaml` can be used from any
   profile; its login is saved for that profile only.
-- T3 Code has one set of accounts too. An agent it starts in a personal project keeps the
-  Gravytrain AI account, while its shells use the personal `gh`.
+- After a T3 Code update a profile's own environment runs the old version until restarted.
 - A tmux session belongs to the terminal that started it.
