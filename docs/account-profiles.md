@@ -212,8 +212,10 @@ order matters:
    `t3-profile personal`. Then `t3-profile personal pair`, and add the link in T3 Code under Settings as a new
    environment. macOS reports a new background item. Its providers must show the
    personal accounts, and in its terminal `echo $DOTFILES_PROFILE` must say `personal`,
-   also after `cd ~`. Add the personal projects there and remove them from the first
-   environment.
+   also after `cd ~`. Add the personal projects there, and start new threads there. Leave
+   them in the first environment too: removing a project from T3 Code deletes all its
+   threads, and the new environment starts without any. Old threads continued in the
+   first environment use the Gravytrain AI accounts.
 
 On WSL do the same; on native Windows only sign in with the work accounts.
 
