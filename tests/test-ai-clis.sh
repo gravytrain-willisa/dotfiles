@@ -26,6 +26,29 @@ for package in claude-code@latest codex antigravity-cli anomalyco/tap/opencode-v
   grep -Fx "$package" "$root/dot_config/dotfiles/brew-packages.txt" >/dev/null || fail "brew-packages.txt lacks $package"
 done
 
+# An install that reads stdin (codex's does) must not swallow the rest of the
+# manifest: a stub brew that drains it still sees every package.
+for platform in linux darwin; do
+  prefix="$tmp/drain-$platform"
+  mkdir -p "$prefix/bin" "$prefix/home/.config/dotfiles"
+  cat > "$prefix/bin/brew" <<STUB
+#!/bin/sh
+case "\$1" in
+  shellenv) echo 'export PATH="$prefix/bin:\$PATH"' ;;
+  install) echo "\$2" >> "$prefix/installed"; cat >/dev/null ;;
+  *) cat >/dev/null ;;
+esac
+STUB
+  chmod +x "$prefix/bin/brew"
+  cp "$root/dot_config/dotfiles/brew-packages.txt" "$prefix/home/.config/dotfiles/"
+  render "$platform" run_onchange_0004-brew-packages.sh.tmpl |
+    sed -e "s~/home/linuxbrew/.linuxbrew/bin/brew~$prefix/bin/brew~g" -e "s~/opt/homebrew/bin/brew~$prefix/bin/brew~g" > "$tmp/0004-$platform.sh"
+  env -i HOME="$prefix/home" PATH=/usr/bin:/bin /bin/bash "$tmp/0004-$platform.sh" >/dev/null || fail "$platform: 0004 failed"
+  want="$(awk '!/^#/ && NF { print $1 }' "$root/dot_config/dotfiles/brew-packages.txt")"
+  if [ "$platform" = linux ]; then want="$(printf '%s\n' "$want" | grep -vx jetbrains/junie/junie)"; fi
+  test "$(cat "$prefix/installed")" = "$want" || fail "$platform: 0004 skipped packages; it installed: $(tr '\n' ' ' < "$prefix/installed")"
+done
+
 # t3: Linux only (macOS renders empty, which chezmoi skips); an existing
 # launcher is kept.
 test -z "$(render darwin run_once_0033-install-t3-code-linux.sh.tmpl | tr -d '[:space:]')" || fail '0033 is not empty on macOS'
