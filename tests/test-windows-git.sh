@@ -41,13 +41,13 @@ case "$dry_run_output" in
     *.zshrc*|*.bash_env*|*.zprofile*) printf 'Windows dry-run selected an unrelated Unix dotfile:\n%s\n' "$dry_run_output" >&2; exit 1 ;;
 esac
 windows_scripts="$(chezmoi --source="$root" --destination="$tmp/destination" --override-data "$signed_override" managed --include=scripts)"
-test "$windows_scripts" = $'0027-windows-git.ps1\n0028-windows-cli-tools.ps1\n0029-windows-node.ps1\n0030-windows-python.ps1' || { printf 'Unexpected Windows scripts:\n%s\n' "$windows_scripts" >&2; exit 1; }
+test "$windows_scripts" = $'0027-windows-git.ps1\n0028-windows-cli-tools.ps1\n0029-windows-node.ps1\n0030-windows-python.ps1\n0032-windows-desktop-apps.ps1' || { printf 'Unexpected Windows scripts:\n%s\n' "$windows_scripts" >&2; exit 1; }
 windows_files="$(chezmoi --source="$root" --destination="$tmp/destination" --override-data "$signed_override" managed --include=files)"
-test "$windows_files" = $'.config/git/windows-refresh.ps1\n.config/git/windows-wsl.gitconfig\n.gitconfig' || { printf 'Unexpected Windows files:\n%s\n' "$windows_files" >&2; exit 1; }
+test "$windows_files" = $'.config/dotfiles/update-all.ps1\n.config/git/windows-refresh.ps1\n.config/git/windows-wsl.gitconfig\n.gitconfig\n.local/bin/update-all.cmd' || { printf 'Unexpected Windows files:\n%s\n' "$windows_files" >&2; exit 1; }
 for platform in linux darwin; do
     scripts="$(chezmoi --source="$root" --destination="$tmp/destination" --override-data "{\"chezmoi\":{\"os\":\"$platform\"}}" managed --include=scripts)"
     case "$scripts" in
-        *0027-windows-git.ps1*|*0028-windows-cli-tools.ps1*|*0029-windows-node.ps1*|*0030-windows-python.ps1*) printf '%s unexpectedly manages a native Windows script\n' "$platform" >&2; exit 1 ;;
+        *0027-windows-git.ps1*|*0028-windows-cli-tools.ps1*|*0029-windows-node.ps1*|*0030-windows-python.ps1*|*0032-windows-desktop-apps.ps1*) printf '%s unexpectedly manages a native Windows script\n' "$platform" >&2; exit 1 ;;
     esac
     files="$(chezmoi --source="$root" --destination="$tmp/destination" --override-data "{\"chezmoi\":{\"os\":\"$platform\"}}" managed --include=files,dirs)"
     case "$files" in
