@@ -22,10 +22,8 @@ plugins=(git)
 # starship prompt — same prompt on both platforms since it's one binary
 # (installed via brew-packages.txt) rather than oh-my-zsh's theme system,
 # which historically needed platform-specific tweaks (e.g. font/glyph
-# fallbacks) to look right on both. No custom starship.toml yet — runs on
-# starship's own default config, which is already identical across
-# platforms; only worth chezmoi-managing once there's an actual
-# customization to pin down. Must load after oh-my-zsh above: oh-my-zsh.sh
+# fallbacks) to look right on both. dot_config/starship.toml is starship's
+# default prompt with the account profile in front. Must load after oh-my-zsh above: oh-my-zsh.sh
 # unconditionally sets $PROMPT itself, so initializing starship first would
 # just get overwritten.
 command -v starship >/dev/null 2>&1 && eval "$(starship init zsh)"

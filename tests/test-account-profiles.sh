@@ -5,7 +5,7 @@
 #   [ONLY='c1 e1'] tests/test-account-profiles.sh [<repo folder>]
 # All secrets are fake and op, aws, gh, docker and the AI tools are stand-ins;
 # the real home is only read for nvm.sh. The sections run at the same time, about a
-# minute in all. Needs direnv and nvm.
+# minute in all. Needs direnv, nvm and starship.
 [ "$(uname)" = Darwin ] || { echo "SKIPPED: needs macOS (sandbox-exec, script)"; exit 0; }
 exec </dev/null
 unset ${!GIT_@} # started by Git, for example from a hook, it would work on that repository
@@ -301,6 +301,7 @@ only g2 && (
   if command -v direnv >/dev/null; then eq "direnv puts no token back in a client folder" "$(de)" "@project project|@none none none|"
   eq "'open' passes on nothing from an .envrc" "$(da)" "@none none none envrc|@project envrc|"
   eq "a new terminal in another profile drops the .envrc of the old one" "$(dn)" "@none none none|"; else eq "direnv installed" no yes; fi
+  eq "the prompt starts with the profile, also after a cd" "$(cd $H; T zsh -i -c 'p() { TERM=xterm starship prompt 2>&1 | grep -o "👤 [a-z]*" | sed s/^/@/; }; p; cd ~/projects-acme; p' | grep '^@' | tr '\n' ' ')" "@👤 gravytrain @👤 acme "
   eq "other hooks already see the new profile after a cd" "$(cd $H/projects/app; T zsh -i -c 'h() { echo "@$DOTFILES_PROFILE ${GH_TOKEN-none}" }; chpwd_functions[2]=(h $chpwd_functions[2]); cd ~/projects-acme' | grep '^@')" "@acme none"
   cp -R $R $W/v2; printf 'TABBED_TOKEN\top://x/y/z\n' >> $W/v2/dot_config/dotfiles/op-env-vars-personal.txt; render $W/v2 dot_config/dotfiles/env.sh.tmpl > $W/v2.sh; echo 'op://x/y/z' >> $W/v2/dot_config/dotfiles/op-env-vars-personal.txt
   eq "a name before a tab is dropped too, a line without a name is refused" "$(cd $H/projects-acme; env -i HOME=$H PATH=/usr/bin:/bin DOTFILES_PROFILE_APPLIED=$SP TABBED_TOKEN=x AWS_VAULT=x zsh -f -c ". $W/v2.sh; echo \"\${TABBED_TOKEN-}\${AWS_VAULT-}none\"" 2>&1) $(render $W/v2 dot_config/dotfiles/env.sh.tmpl 2>&1 >/dev/null | grep -c 'does not start with a variable name')" "none 1"
@@ -366,4 +367,4 @@ rc=0"
   eq "a folder with a capital: its history comes along" "$(ls $H | tr '\n' ' ')$(names $hist)" "Projects projects-gravytrain projects-personal x Projects-personal-memo Projects-personal-site projects-gravytrain-app "
 ) > $W/m1 2>&1 &
 wait; { cat $W/r0; echo "== which account each shell gets"; cat $W/c? $W/d1; echo "== agents and apps"; cat $W/d2 $W/o1 $W/l1 $W/k1 $W/m1 $W/e1 $W/g? $W/f1; } 2>/dev/null | tee $W/all
-if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 162 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi
+if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 163 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi

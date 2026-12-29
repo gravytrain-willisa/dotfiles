@@ -83,7 +83,8 @@ right account too:
 - `aws` falls back to the `[default]` keys in `~/.aws/credentials` only in Gravytrain.
   Elsewhere it finds nothing without a login.
 
-`dotfiles-env-status` shows the profile and its logins.
+The prompt starts with the profile (`👤 gravytrain ~/projects ...`), and
+`dotfiles-env-status` shows it with its logins.
 
 ## API keys or sign-in links?
 

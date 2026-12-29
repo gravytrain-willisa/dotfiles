@@ -232,6 +232,7 @@ than the one you're already editing).
 | How long `op-login`/`aws-login` results and `ssh-login` keys are kept | `credential_cache_hours` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml), then `chezmoi apply` (one-off: `export DOTFILES_CACHE_TTL=<seconds>` before the shell starts) |
 | Shell aliases/functions (interactive only) | [`dot_zshrc.tmpl`](dot_zshrc.tmpl) — keep `help`'s static list in sync (see [CLAUDE.md](CLAUDE.md)) |
 | `PATH`, tool env vars, anything a script/agent/cron job needs (every shell, interactive or not) | [`dot_config/dotfiles/env.sh.tmpl`](dot_config/dotfiles/env.sh.tmpl) — POSIX sh, silent and fast; never only `dot_zshrc.tmpl` (see [CLAUDE.md](CLAUDE.md)) |
+| Terminal prompt | [`dot_config/starship.toml`](dot_config/starship.toml) |
 | Git config | [`dot_gitconfig.tmpl`](dot_gitconfig.tmpl) |
 | SSH config | [`private_dot_ssh/config.tmpl`](private_dot_ssh/config.tmpl) |
 | AWS config file (`~/.aws/config`) | [`dot_aws/config.tmpl`](dot_aws/config.tmpl) |
@@ -1261,6 +1262,7 @@ Shell/profile templates -> target files
   dot_config/dotfiles/update-all.ps1.tmpl -> ~/.config/dotfiles/update-all.ps1 (native Windows update-all)
   dot_local/bin/update-all.cmd          -> ~/.local/bin/update-all.cmd (native Windows; launches update-all.ps1)
   dot_local/bin/codex.cmd               -> ~/.local/bin/codex.cmd (native Windows; runs winget's Codex CLI)
+  dot_config/starship.toml              -> ~/.config/starship.toml (prompt: the account profile, then starship's default)
   dot_aws/config.tmpl                   -> ~/.aws/config
   private_dot_ssh/config.tmpl           -> ~/.ssh/config (dir mode 0700)
 

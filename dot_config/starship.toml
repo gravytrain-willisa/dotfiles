@@ -1,0 +1,9 @@
+# Managed by chezmoi: edit dot_config/starship.toml in the dotfiles repo.
+# Starship's own default prompt ($all), with this shell's account profile in front
+# (docs/account-profiles.md). Without a profile, as on native Windows, that shows nothing.
+"$schema" = 'https://starship.rs/config-schema.json'
+format = '${env_var.DOTFILES_PROFILE}$all'
+
+[env_var.DOTFILES_PROFILE]
+format = '[👤 $env_value]($style) '
+style = 'bold yellow'

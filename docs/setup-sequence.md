@@ -207,10 +207,9 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
    rather than left to silently lose a "last one wins" race with starship)
    and initializes starship immediately after oh-my-zsh loads — starship has
    to go second, since `oh-my-zsh.sh` unconditionally sets `$PROMPT` itself
-   on load and would otherwise clobber it. No custom `starship.toml` yet —
-   it currently runs on starship's own default prompt/config, which is
-   already consistent across both platforms; only worth adding once there's
-   an actual desired customization to pin down, not preemptively.
+   on load and would otherwise clobber it. [`dot_config/starship.toml`](../dot_config/starship.toml)
+   is starship's own default prompt with one addition: the shell's account
+   profile (item 34) in front, so that you see which accounts a terminal uses.
 
    **Windows Terminal's default profile** is a separate, manual, Windows-side
    step this repo doesn't manage: Settings → Startup → Default profile → your
