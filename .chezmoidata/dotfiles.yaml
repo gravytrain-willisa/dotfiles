@@ -62,6 +62,21 @@ winget:
     - id: AgileBits.1Password.CLI
       exe: op.exe
       name: 1Password CLI
+  # AI coding CLIs, native Windows only: run_onchange_after_0028 installs
+  # them and native Windows' update-all upgrades them. WSL and macOS get
+  # their own copies from brew-packages.txt, so nothing here is installed
+  # through interop. Presence is judged by `winget list`, not by a command on
+  # PATH, which could be an old npm copy. T3 Code's `t3` comes with its
+  # desktop app (desktop_apps below).
+  ai_packages:
+    - id: Anthropic.ClaudeCode
+      name: Claude Code
+    - id: OpenAI.Codex
+      name: Codex CLI
+    - id: Google.AntigravityCLI
+      name: Antigravity CLI
+    - id: Anomaly.OpenCode
+      name: OpenCode CLI
 
 # Desktop (GUI) apps, installed by run_onchange_after_0031-desktop-apps
 # (macOS through Homebrew casks; WSL through winget.exe) and
@@ -94,6 +109,23 @@ desktop_apps:
   - name: VS Code
     cask: visual-studio-code
     winget: Microsoft.VisualStudioCode
+  # ChatGPT includes the Codex desktop app (the codex-app cask is deprecated).
+  - name: ChatGPT
+    cask: chatgpt
+    winget: OpenAI.ChatGPT
+  - name: Claude
+    cask: claude
+    winget: Anthropic.Claude
+  - name: Google Antigravity
+    cask: antigravity
+    winget: Google.Antigravity
+  # Bundles the `t3` command; WSL gets its own (run_once_0033).
+  - name: T3 Code
+    cask: t3-code
+    winget: T3Tools.T3Code
+  - name: OpenCode
+    cask: opencode-desktop
+    winget: Anomaly.OpenCode.Desktop
 
 # How long `op-login` and `aws-login` caches and `ssh-login` keys are kept
 # before the next login re-queries 1Password (see

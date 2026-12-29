@@ -13,7 +13,8 @@ param([switch]$DryRun, [switch]$SkipChezmoiUpdate)
 #    instead (Invoke-ChezmoiUpdateViaWsl); without WSL the step is skipped
 #    with a warning (see README, "Native Windows Git").
 # 2. winget upgrade, scoped to the IDs this repo installs
-#    (winget.aws_packages, nvm-windows 2.x and desktop_apps), never `--all`.
+#    (winget.aws_packages, winget.ai_packages, nvm-windows 2.x and
+#    desktop_apps), never `--all`.
 # 3. Node: the newest patch of each nvm-versions.txt line, with its
 #    node-globals.txt packages, and the `default` line made nvm's default.
 #    Old patches stay installed (`nvm uninstall <version>` to remove).
@@ -40,6 +41,9 @@ $pipPackages = @(Get-ManifestEntries (ConvertFrom-Base64Utf8 '{{ include "dot_co
 
 $wingetIds = @(
 {{- range .winget.aws_packages }}
+    '{{ .id }}',
+{{- end }}
+{{- range .winget.ai_packages }}
     '{{ .id }}',
 {{- end }}
 {{- range .desktop_apps }}

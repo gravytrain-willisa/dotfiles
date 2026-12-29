@@ -1,0 +1,49 @@
+#!/bin/bash
+# One-time move of Claude Code and Codex from npm globals to Homebrew
+# (brew-packages.txt). nvm's bin folder comes before brew's on PATH, so the
+# old npm copies would keep running and hide the new ones.
+#
+# A deliberate exception to "no script here ever uninstalls anything", kept
+# narrow: only these two packages, which node-globals.txt used to install,
+# only from nvm's Node versions, and each only once its Homebrew replacement
+# runs. Settings and sign-ins (~/.claude, ~/.codex) aren't touched. Native
+# Windows does the same in run_once_after_0035.
+set -euo pipefail
+
+{{ template "brew-shellenv.sh.tmpl" . }}
+
+failures=0
+# move_off_npm <npm package> <command>
+move_off_npm() {
+  local package="$1" command="$2" node_dir
+  for node_dir in "$HOME"/.nvm/versions/node/*; do
+    [ -d "$node_dir/lib/node_modules/$package" ] || continue
+    if ! "${HOMEBREW_PREFIX:-/nonexistent}/bin/$command" --version >/dev/null 2>&1; then
+      echo "Keeping the npm copy of $command: Homebrew's doesn't run yet. chezmoi will retry on the next apply." >&2
+      failures=$((failures + 1))
+      return 0
+    fi
+    echo "Removing npm's $package from Node ${node_dir##*/} (Homebrew's $command replaces it)"
+    # That version's own node first on PATH; --prefix so an npm config can't
+    # point this at another folder.
+    if ! PATH="$node_dir/bin:$PATH" npm uninstall -g --prefix "$node_dir" "$package"; then
+      echo "npm uninstall of $package from ${node_dir##*/} failed" >&2
+      failures=$((failures + 1))
+    fi
+  done
+}
+
+move_off_npm @anthropic-ai/claude-code claude
+move_off_npm @openai/codex codex
+
+# OpenCode was never in node-globals.txt, so an npm copy was installed by
+# hand: only point it out.
+for node_dir in "$HOME"/.nvm/versions/node/*; do
+  for package in @opencode/cli opencode-ai; do
+    [ -d "$node_dir/lib/node_modules/$package" ] || continue
+    echo "npm's $package in Node ${node_dir##*/} hides Homebrew's opencode. To remove it:" >&2
+    echo "  PATH=\"$node_dir/bin:\$PATH\" npm uninstall -g $package" >&2
+  done
+done
+
+[ "$failures" -eq 0 ]

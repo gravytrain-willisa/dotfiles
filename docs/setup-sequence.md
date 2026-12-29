@@ -181,6 +181,10 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
    installs it there instead via JetBrains' own `install.sh`, which does
    real per-OS detection. macOS is unaffected and keeps using the formula.
 
+   **AI coding CLIs.** `claude-code@latest`, `codex`, `antigravity-cli` and
+   OpenCode's own tap are listed here too, for macOS and WSL alike; see
+   item 33.
+
    **Keg-only formulas (macOS only).** `bind` (installed for `dig`) is
    keg-only on macOS — Homebrew won't symlink it into `PATH` by default
    because macOS already ships its own older `dig`/`host`/`nslookup`. It's
@@ -321,6 +325,8 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
    wanted. This is major-version-only integer comparison, not full semver —
    no `^16`/`~16.2` ranges. Keep the list short regardless — anything
    project-specific belongs in that project's `devDependencies` instead.
+   Claude Code and Codex used to be listed here; item 33 says why they
+   moved.
 11. **pyenv** — installed via the official `pyenv.run` installer, skipped if
     a `pyenv` brew formula is already present, plus the `-dev` libraries
     pyenv needs to build CPython from source. Which Python versions get
@@ -1452,7 +1458,7 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     version that doesn't have `npm-check-updates` installed (only installed
     on Node >=22 per `node-globals.txt`) rather than erroring; and finally
     `sdk selfupdate && sdk update` (SDKMAN's own updater, plus refreshing its
-    candidate metadata); `update-python --all` (also runnable standalone,
+    candidate metadata); on Linux only, `t3 update` (item 33); `update-python --all` (also runnable standalone,
     default-marked line only without `--all`), which first refreshes pyenv's
     own list of known releases — `brew upgrade pyenv` when Homebrew manages
     it, otherwise `pyenv update` (the plugin the `pyenv.run` installer adds);
@@ -1700,7 +1706,8 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     [`.chezmoitemplates/windows-provision.ps1.tmpl`](../.chezmoitemplates/windows-provision.ps1.tmpl):
 
     - [`run_onchange_after_0028-windows-cli-tools.ps1.tmpl`](../run_onchange_after_0028-windows-cli-tools.ps1.tmpl)
-      winget-installs the `winget.aws_packages` list (the same IDs item 15
+      winget-installs the `winget.ai_packages` list (item 33) and the
+      `winget.aws_packages` list (the same IDs item 15
       installs on the Windows side from WSL) plus nvm-windows **2.x**
       (`AuthorSoftware.NVMWindows`, winget moniker `nvm-windows`, published
       by Author Software). 2.x counts as installed only when its `nvm.exe` is
@@ -1807,7 +1814,7 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     pick it and trip a `Restricted` policy. It runs `chezmoi update`, then
     relaunches its freshly applied self with `-SkipChezmoiUpdate` (the
     Windows stand-in for item 25's `exec zsh`) for the rest:
-    `winget upgrade --id` for `winget.aws_packages`,
+    `winget upgrade --id` for `winget.aws_packages`, `winget.ai_packages`,
     `AuthorSoftware.NVMWindows` and the `desktop_apps` winget IDs (scoped, never `--all`; "no update" and "not
     installed" exits are fine, anything else a warning); the newest patch of
     each `nvm-versions.txt` line, installed with its `node-globals.txt`
@@ -1909,7 +1916,9 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     [`run_onchange_after_0031-desktop-apps.sh.tmpl`](../run_onchange_after_0031-desktop-apps.sh.tmpl)
     installs the GUI apps listed under `desktop_apps` in
     [`.chezmoidata/dotfiles.yaml`](../.chezmoidata/dotfiles.yaml) (Docker
-    Desktop, 1Password, JetBrains Toolbox, VS Code; WSL itself on Windows).
+    Desktop, 1Password, JetBrains Toolbox, VS Code, ChatGPT, Claude, Google
+    Antigravity, T3 Code, OpenCode; WSL itself on Windows). ChatGPT includes
+    the Codex desktop app, whose separate cask is deprecated.
     Each entry names a Homebrew `cask` (macOS) and/or a `winget` ID
     (Windows); a missing or empty key skips that platform (WSL has no cask).
     A YAML list rather than a `*.txt` manifest because each app needs two
@@ -1921,7 +1930,7 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       `/Applications` yourself. A failure only warns, unlike item 4's
       retry-on-next-apply, because the usual cause is a hand-installed app
       whose version differs from the cask's: no retry fixes that, so every
-      apply would fail. Upgrades need nothing new: all four apps update
+      apply would fail. Upgrades need nothing new: these apps update
       themselves (`auto_updates` casks), which `brew upgrade` deliberately
       leaves alone.
     - **WSL**: `winget.exe` through interop, as item 15 does, so the apps
@@ -1940,10 +1949,53 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     - **Native Windows**: `0032`, described under item 29. It also installs
       the WSL distribution.
 
-    It's the last Unix script rather than slotted before item 14's Docker
+    It comes late rather than slotted before item 14's Docker
     image pulls: Docker Desktop has to be launched once by hand (terms, WSL
     integration) before it can pull anything, so running earlier would
     gain nothing on a fresh machine.
+
+33. **AI coding CLIs** — `claude` (Claude Code), `codex`, `agy` (Google
+    Antigravity), `opencode` and `t3` (T3 Code). Their desktop apps are in
+    item 32's list. WSL gets the CLIs only; its desktop apps land on the
+    Windows side.
+    - **macOS and WSL**: `brew-packages.txt` (item 4). All but OpenCode are
+      casks that also have Linux builds. `brew install` finds a cask without
+      `--cask` when no formula has that name, so item 4's script needs no
+      special case, and `brew upgrade` in `update-all` upgrades them.
+      `claude-code@latest` rather than `claude-code`, which trails by about
+      a week. OpenCode comes from its own tap, which it recommends because
+      Homebrew's formula lags; `brew install` with the full
+      `user/tap/formula` name also marks that formula as trusted, which
+      Homebrew requires for third-party taps.
+    - **Native Windows**: `winget.ai_packages`, installed by `0028` and
+      upgraded by the native `update-all`. Kept apart from
+      `winget.aws_packages`, which WSL also installs through interop: WSL
+      has its own copies of these. `0028` asks `winget list` whether each is
+      installed, because a `claude.exe` on `PATH` can be nvm's shim of an
+      old npm copy. winget unpacks Codex as
+      `codex-x86_64-pc-windows-msvc.exe` and only adds the `codex` name
+      through a symlink, which Windows refuses without Developer Mode or
+      admin rights, so
+      [`dot_local/bin/codex.cmd`](../dot_local/bin/codex.cmd) provides it.
+    - **T3 Code**: the desktop app bundles `t3` on macOS and Windows. On
+      Linux/WSL,
+      [`run_once_0033-install-t3-code-linux.sh.tmpl`](../run_once_0033-install-t3-code-linux.sh.tmpl)
+      runs the vendor's installer (there is no formula), leaving any
+      existing `~/.local/bin/t3` alone; `update-all` then runs `t3 update`.
+    - **Moving off npm**: Claude Code and Codex used to be in
+      `node-globals.txt`. Both ship native binaries now, their vendors lead
+      with non-npm installs, and npm needs one copy per Node version. nvm's
+      folder precedes Homebrew's on `PATH` (and its shims lead the Windows
+      `PATH`), so the old copies would hide the new ones.
+      [`run_once_after_0034-remove-npm-ai-clis.sh.tmpl`](../run_once_after_0034-remove-npm-ai-clis.sh.tmpl)
+      and, on native Windows,
+      [`run_once_after_0035-windows-remove-npm-ai-clis.ps1.tmpl`](../run_once_after_0035-windows-remove-npm-ai-clis.ps1.tmpl)
+      therefore uninstall exactly those two npm packages, once, and only
+      after the replacement answers `--version`; otherwise they fail so the
+      next apply retries. This is the one exception to "additive only"
+      below. An npm copy of OpenCode was never installed by this repo, so
+      `0034` only prints the command to remove it.
+    - **Sign-in** is manual, per tool and per environment.
 
 ## Manifest conventions
 
@@ -1958,7 +2010,8 @@ and running `chezmoi apply` reinstalls just what changed.
 present — `chezmoi apply` never runs `sdk uninstall`/`nvm uninstall`/`pyenv
 uninstall`/`brew uninstall`/`pip uninstall`/`docker rmi` on your behalf. If
 you no longer want something, remove it from the list *and* uninstall/remove
-it yourself with the relevant tool.
+it yourself with the relevant tool. The one exception is item 33's one-time
+removal of the npm copies of Claude Code and Codex.
 
 `sdkman-packages.txt` lines are `candidate version [default]` — most
 candidates only ever need one line, but when a candidate has more than one

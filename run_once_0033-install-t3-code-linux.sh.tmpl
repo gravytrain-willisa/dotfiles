@@ -1,0 +1,18 @@
+{{- if eq .chezmoi.os "linux" -}}
+#!/bin/bash
+# Installs T3 Code's `t3` command on Linux/WSL2 with the vendor's installer
+# (checksum-verified download into ~/.t3, launcher at ~/.local/bin/t3). There
+# is no Homebrew formula. macOS and native Windows get `t3` from the desktop
+# app (desktop_apps in .chezmoidata/dotfiles.yaml) on its first launch.
+#
+# Only needs to run once: update-all runs `t3 update` afterwards. An existing
+# ~/.local/bin/t3 is left alone, since the Windows desktop app can put its
+# own there (Settings > Sharing & access, "WSL only").
+set -euo pipefail
+
+if [ -e "$HOME/.local/bin/t3" ]; then
+  exit 0
+fi
+
+curl -fsSL https://t3.codes/install.sh | sh
+{{- end }}

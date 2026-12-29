@@ -793,6 +793,16 @@ update-all() {
   echo "==> sdk selfupdate && sdk update" >&2
   sdk selfupdate && sdk update
 
+{{- if eq .chezmoi.os "linux" }}
+
+  # T3 Code's CLI comes from its own installer (run_once_0033), not brew. On
+  # macOS the desktop app keeps its bundled `t3` current.
+  if command -v t3 >/dev/null 2>&1; then
+    echo "==> t3 update" >&2
+    t3 update
+  fi
+{{- end }}
+
   # Newest patch of each pyenv-versions.txt line, pip in each, and the
   # pip-packages.txt packages in the default one — see update-python.
   echo "==> python (latest patch of each pinned version, pip and pip-packages.txt)" >&2
