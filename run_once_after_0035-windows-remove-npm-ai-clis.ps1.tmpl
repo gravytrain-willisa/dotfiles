@@ -51,22 +51,22 @@ foreach ($move in $moves) {
 }
 
 if ($shims.Count -gt 0) {
-    # nvm recreates its shims from what is installed; one it leaves behind
-    # would still hide the new command, so remove that generated file too.
     $nvm = Get-NvmWindowsPath
     if ($nvm) {
+        # The reshim drops the removed commands' shims, but they can outlive
+        # sync.exe by a moment. nvm's permissions don't let the user delete
+        # them, so wait, and only warn about one that stays: it would hide
+        # the new command.
         Update-NvmShims $nvm @()
-        foreach ($shim in $shims) {
-            $file = Join-Path (Get-NvmShimPath $nvm) $shim
-            if (-not (Test-Path -LiteralPath $file)) {
-                continue
-            }
-            if ($DryRun) {
-                Write-Output "DRYRUN: delete $file"
-            }
-            else {
-                Remove-Item -LiteralPath $file -Force
-            }
+        $shimPath = Get-NvmShimPath $nvm
+        $files = @($shims | ForEach-Object { Join-Path $shimPath $_ })
+        $left = @($files | Where-Object { Test-Path -LiteralPath $_ })
+        for ($i = 0; $i -lt 10 -and $left.Count -gt 0 -and -not $DryRun; $i++) {
+            Start-Sleep -Seconds 1
+            $left = @($files | Where-Object { Test-Path -LiteralPath $_ })
+        }
+        if ($left.Count -gt 0 -and -not $DryRun) {
+            Write-Warning "nvm still has shims that hide the winget commands: $($left -join ', '). Run 'nvm doctor' to check them."
         }
     }
 }
