@@ -652,11 +652,12 @@ outside your user profile: they add up to a gigabyte or so of small files that
 shouldn't slow down profile backups. Change the location with
 `windows.tools_root` in `.chezmoidata/dotfiles.yaml`; it must be a folder you
 can create without admin, which Windows allows at `C:\` by default.
-nvm-windows also keeps its own runtime data in that folder (hidden `.shim`,
-`.nodejs`, `.verify` and similar, plus `proxy.exe`): `npm`, `npx`, `claude`
-and the other global commands run through shims in `C:\dev-tools\.shim`, so
-`0029` puts `C:\dev-tools\.nodejs` on your user `PATH` in place of the
-installer's `...\Author Software\nvm\.nodejs`.
+`node`, `npm`, `claude` and the other global commands run through nvm-windows'
+shims, which 2.1.0 and later keep beside `nvm.exe`
+(`%LOCALAPPDATA%\Author Software\nvm\.nodejs`, on your user `PATH`). Older 2.x
+kept them in `C:\dev-tools` instead; after an upgrade, `0029` and `update-all`
+take that old `PATH` entry off. The leftover hidden `.shim`, `.nodejs`,
+`.verify` and similar in `C:\dev-tools`, plus `proxy.exe`, are then unused.
 
 Expect UAC prompts from winget installers. Enabling WSL can need a Windows
 restart: `0032` then warns rather than fails, and the next apply installs the
@@ -680,13 +681,17 @@ nvm list; node -v; claude --version
 pyenv versions; python -m pip show pipx
 ```
 
-The first time each global command (`claude`, `codex`, `snyk`, ...) runs after
-its files change (on install, or when Claude Code updates itself), nvm-windows
-2.x's "NVM Firewall" asks `Untrusted module '<name>' changed after running. Do
-you trust this module? [y/N]`. Answer `y` once per command. A script, scheduled
-task or IDE that runs one of them non-interactively can stop at that prompt, so
-run each one by hand first. `nvm doctor` checks the whole nvm setup (PATH
-order, shims, versions).
+nvm-windows 2.x's "NVM Firewall" signs each global command and prompts for, or
+blocks, one whose files changed since (`<name> changed and was not re-signed`,
+or `Untrusted module '<name>' changed after running`). `0029` and `update-all`
+change those files themselves, so they mark the commands from
+`node-globals.txt` as trusted; nvm then no longer questions later changes to
+them. A global you install by hand isn't trusted: run
+`nvm firewall trust module add <command>` (the command's name, e.g. `gulp`, not
+`gulp-cli`). `nvm firewall trust module list` shows what is trusted, and
+`nvm firewall distrust module remove <command>` undoes it until the next apply
+or `update-all` that trusts it again. `nvm doctor` checks the whole nvm setup
+(PATH order, shims, versions).
 
 To update everything later, run `update-all` in PowerShell or cmd
 (`~\.local\bin\update-all.cmd`, which `0028` puts on your user `PATH`; it
@@ -741,10 +746,11 @@ $parent = Split-Path $nvm2   # the "Author Software" folder, removed only if now
 if ((Test-Path $parent) -and -not (Get-ChildItem -Force $parent)) { Remove-Item $parent }
 ```
 
-nvm-windows' data in `$toolsRoot` (its Node versions plus the hidden `.shim`,
-`.nodejs`, `.verify` and similar folders and `proxy.exe`) goes with it. For a
+nvm-windows' data in `$toolsRoot` (its Node versions plus, from nvm older than
+2.1.0, hidden `.shim`, `.nodejs`, `.verify` and similar folders and
+`proxy.exe`) goes with it. For a
 full clean slate, remove all of `$toolsRoot` at the end, after pyenv-win below;
-like before, its `.verify` folder is owned by Administrators, so run this from
+like before, any `.verify` folder is owned by Administrators, so run this from
 an **Administrator** PowerShell:
 
 ```powershell

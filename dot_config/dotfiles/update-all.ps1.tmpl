@@ -19,7 +19,8 @@ param([switch]$DryRun, [switch]$SkipChezmoiUpdate)
 #    Old patches stay installed (`nvm uninstall <version>` to remove).
 # 4. npm globals per Node version: minor/patch updates from
 #    npm-check-updates applied, major ones only listed (same policy and
-#    reasons as the zsh version), then nvm's shims recreated.
+#    reasons as the zsh version), then nvm's shims recreated
+#    and the node-globals.txt commands trusted in the NVM Firewall.
 # 5. pyenv-win: `git pull` of its clone, then a refresh of its list of
 #    installable versions (Update-PyenvVersionCache; `pyenv update` itself is
 #    broken on newer Windows).
@@ -256,8 +257,9 @@ Invoke-Step 'winget upgrade (Windows CLIs and desktop apps)' {
 # winget may have just upgraded nvm-windows (and moved PATH entries).
 Update-SessionPath
 
-$script:nvmDir = $null
+$script:nvm = $null
 $script:nodeDirs = @()
+$script:globalCommands = @()
 Invoke-Step 'node (latest patch of each pinned version)' {
     $nvm1 = Get-NvmWindows1Home
     if ($nvm1) {
@@ -270,7 +272,9 @@ Invoke-Step 'node (latest patch of each pinned version)' {
         }
         $nvm = 'C:\nvm-dry-run\nvm.exe'
     }
-    $script:nvmDir = Split-Path -Parent $nvm
+    $script:nvm = $nvm
+    # The winget step may have moved nvm to the 2.1.0+ shim folder.
+    Set-NvmShimPath $nvm
     $nodeRoot = Join-Path $toolsRoot 'nodejs'
     $defaultVersion = $null
     $installed = $false
@@ -278,6 +282,7 @@ Invoke-Step 'node (latest patch of each pinned version)' {
         try {
             $resolved = Resolve-NodeVersion $entry.Value
             $nodeDir = Join-Path $nodeRoot "v$resolved"
+            $packages = @(Get-NodeGlobalsFor $nodeGlobals ([int]$resolved.Split('.')[0]))
             if (Test-Path -LiteralPath (Join-Path $nodeDir 'node.exe')) {
                 Write-Output "-- node $($entry.Value): already at $resolved --"
             }
@@ -291,13 +296,14 @@ Invoke-Step 'node (latest patch of each pinned version)' {
                 # Unlike Unix nvm's --reinstall-packages-from, this installs
                 # the node-globals.txt packages (what 0029 would), not
                 # whatever the previous patch had.
-                Install-NodeGlobals $nodeDir @(Get-NodeGlobalsFor $nodeGlobals ([int]$resolved.Split('.')[0]))
+                Install-NodeGlobals $nodeDir $packages
                 $installed = $true
             }
             if ($entry.Rest -contains 'default') {
                 $defaultVersion = $resolved
             }
             $script:nodeDirs += $nodeDir
+            $script:globalCommands += @(Get-NodeGlobalCommands $nodeDir $packages)
         }
         catch {
             Write-Warning "node $($entry.Value) failed: $($_.Exception.Message)"
@@ -356,9 +362,9 @@ Invoke-Step 'npm globals (npm-check-updates)' {
             $env:Path = $savedPath
         }
     }
-    # New or upgraded global commands need nvm's shims recreated, as in 0029.
-    if ($script:nvmDir) {
-        Invoke-Native (Join-Path $script:nvmDir 'utils\sync.exe') @('reshim')
+    # New or upgraded global commands need this, as in 0029.
+    if ($script:nvm) {
+        Update-NvmShims $script:nvm $script:globalCommands
     }
 }
 

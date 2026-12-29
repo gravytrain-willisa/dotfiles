@@ -337,6 +337,76 @@ function Install-NodeGlobals {
     Invoke-NodeNpm $NodeDir (@('install', '-g', "--allow-scripts=$($Packages -join ',')") + $Packages)
 }
 
+# The folder of nvm's shims (node, npm and each global command) that belongs
+# on PATH. nvm-windows 2.1.0+ always keeps it beside nvm.exe; earlier 2.x
+# kept it in the parent of the `root` setting (windows.tools_root).
+function Get-NvmShimPath {
+    param([string]$Nvm)
+
+    $version = ''
+    try {
+        $version = (& $Nvm --version) -join ' '
+    }
+    catch {
+        # No runnable nvm.exe (a dry run before install): assume current.
+        $version = ''
+    }
+    if ($version -match '(\d+)\.(\d+)\.\d+' -and [version]"$($Matches[1]).$($Matches[2])" -lt [version]'2.1') {
+        return Join-Path $toolsRoot '.nodejs'
+    }
+    return Join-Path (Split-Path -Parent $Nvm) '.nodejs'
+}
+
+# Puts that folder on the user PATH and takes the other layout's off, so an
+# upgrade across 2.1.0 doesn't leave stale shims in use.
+function Set-NvmShimPath {
+    param([string]$Nvm)
+
+    $current = Get-NvmShimPath $Nvm
+    $stale = @(@((Join-Path $toolsRoot '.nodejs'), (Join-Path (Split-Path -Parent $Nvm) '.nodejs')) |
+        Where-Object { $_ -ne $current })
+    Add-UserPathEntries @($current)
+    Remove-UserPathEntries $stale
+    Send-EnvironmentChange
+}
+
+# Command names the given packages installed into one version (package.json
+# "bin": a map of names, or a string for a single command named after the
+# package). gulp-cli provides `gulp`, for example.
+function Get-NodeGlobalCommands {
+    param([string]$NodeDir, [string[]]$Packages)
+
+    foreach ($package in $Packages) {
+        $file = Join-Path $NodeDir "node_modules\$($package.Replace('/', '\'))\package.json"
+        if (-not (Test-Path -LiteralPath $file)) {
+            continue
+        }
+        $bin = (Get-Content -Raw -Encoding UTF8 -LiteralPath $file | ConvertFrom-Json).bin
+        if ($bin -is [string]) {
+            ($package -split '/')[-1]
+        }
+        elseif ($bin) {
+            $bin.PSObject.Properties.Name
+        }
+    }
+}
+
+# Recreates nvm's shims after npm.cmd changed global commands: nvm only does
+# so itself for installs through its own npm proxy. The NVM Firewall also
+# signs each command's launcher and prompts for or blocks one that changed,
+# so the node-globals.txt commands ($Commands) are trusted, which re-signs
+# them in every Node version (`reshim` alone doesn't). Repeating it is
+# harmless; other globals stay untrusted.
+function Update-NvmShims {
+    param([string]$Nvm, [string[]]$Commands)
+
+    $names = @($Commands | Where-Object { $_ } | Sort-Object -Unique)
+    if ($names.Count -gt 0) {
+        Invoke-Native $Nvm (@('firewall', 'trust', 'module', 'add') + $names)
+    }
+    Invoke-Native (Join-Path (Split-Path -Parent $Nvm) 'utils\sync.exe') @('reshim')
+}
+
 # Makes $Version nvm-windows' default unless it already is. 2.x switches
 # through shims, so this needs no elevation. The read-only `nvm default`
 # query runs under -DryRun too, so a dry run only reports a real change.
