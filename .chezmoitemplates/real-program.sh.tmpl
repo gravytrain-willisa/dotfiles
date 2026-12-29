@@ -1,0 +1,31 @@
+{{- /* For a wrapper ~/.local/bin/<name>: sets `real` to the program it stands in for and
+     DOTFILES_PROFILE. {{ template "real-program.sh.tmpl" (dict "root" . "name" "gh") }} */ -}}
+# sh, not bash: bash would load env.sh first ($BASH_ENV), and its saved logins would
+# replace a token given for this one command, as in `GH_TOKEN=... gh pr list`.
+# So only if what this inherited belongs to another profile, or to its accounts before a
+# change: programs start this directly too. (Nothing applied yet is fine in the default one.)
+now="$(. "$HOME/.config/dotfiles/env.sh" && echo "$DOTFILES_PROFILE_APPLIED")"
+DOTFILES_PROFILE="${now%.*}"
+case "${DOTFILES_PROFILE_APPLIED:-{{ .root.profiles.default }}}:$now" in
+"$now:$now" | "{{ .root.profiles.default }}:{{ .root.profiles.default }}".*) ;;
+*) . "$HOME/.config/dotfiles/env.sh" ;;
+esac
+if [ "$DOTFILES_PROFILE" != "{{ .root.profiles.default }}" ]; then # a program may have passed on only some variables
+  export GH_CONFIG_DIR="${GH_CONFIG_DIR:-$HOME/.account-profiles/$DOTFILES_PROFILE/gh}"
+  export OPENCODE_DB="${OPENCODE_DB:-$HOME/.account-profiles/$DOTFILES_PROFILE/opencode/opencode.db}"
+fi
+real=""
+old_ifs="$IFS"
+IFS=:
+# Homebrew last, for programs that Git or a desktop app starts with a bare PATH.
+for dir in $PATH /opt/homebrew/bin /home/linuxbrew/.linuxbrew/bin /usr/local/bin; do
+  if [ -x "$dir/{{ .name }}" ] && [ ! "$dir/{{ .name }}" -ef "$HOME/.local/bin/{{ .name }}" ]; then
+    real="$dir/{{ .name }}"
+    break
+  fi
+done
+IFS="$old_ifs"
+if [ -z "$real" ]; then
+  echo "{{ .name }}: not installed (see brew-packages.txt)" >&2
+  exit 127
+fi

@@ -13,7 +13,7 @@ fp_a="SHA256:$(printf '%043d' 0 | tr '0' 'A')"
 fp_b="SHA256:$(printf '%043d' 0 | tr '0' 'B')"
 fp_c="SHA256:$(printf '%043d' 0 | tr '0' 'C')"
 fp_d="SHA256:$(printf '%043d' 0 | tr '0' 'D')"
-override_format='{"chezmoi":{"os":"windows","homeDir":"C:/Users/Windows Git Test"},"git":{"default_ssh_owner":"work","sign_commits":%s,"ssh_accounts":[{"github_owner":"work","name":"Work O\u0027Neil","email":"work.o\u0027neil@example.test","ssh_key_fingerprint":"%s","signing_key_fingerprint":"%s"},{"github_owner":"personal","name":"Personal Ren\u00e9e","email":"personal@example.test","ssh_key_fingerprint":"%s","signing_key_fingerprint":"%s"},{"github_owner":"client","name":"Client Author","email":"client@example.test","ssh_key_fingerprint":"%s","signing_key_fingerprint":"%s"}]}}'
+override_format='{"chezmoi":{"os":"windows","homeDir":"C:/Users/Windows Git Test"},"profiles":{"list":{"personal":{"git_owner":"work"}}},"git":{"default_ssh_owner":"work","sign_commits":%s,"ssh_accounts":[{"github_owner":"work","name":"Work O\u0027Neil","email":"work.o\u0027neil@example.test","ssh_key_fingerprint":"%s","signing_key_fingerprint":"%s"},{"github_owner":"personal","name":"Personal Ren\u00e9e","email":"personal@example.test","ssh_key_fingerprint":"%s","signing_key_fingerprint":"%s"},{"github_owner":"client","name":"Client Author","email":"client@example.test","ssh_key_fingerprint":"%s","signing_key_fingerprint":"%s"}]}}'
 signed_override="$(printf "$override_format" true "$fp_a" "$fp_a" "$fp_a" "$fp_b" "$fp_c" "$fp_d")"
 unsigned_override="$(printf "$override_format" false "$fp_a" "$fp_a" "$fp_a" "$fp_b" "$fp_c" "$fp_d")"
 ssh-keygen -q -t ed25519 -N '' -f "$tmp/real-test-key"

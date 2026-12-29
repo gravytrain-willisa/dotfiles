@@ -28,8 +28,17 @@ check() {
   fi
 }
 
-check "1Password env vars (GH_TOKEN, ...)" "$HOME/.cache/op-env-cache" "op-login"
-check "AWS credentials" "$HOME/.cache/aws-login-cache" "aws-login <profile>"
+. "$HOME/.config/dotfiles/env.sh" # this profile's list and caches
+profile="$DOTFILES_PROFILE"
+echo "profile  $profile"
+if grep -q '^[[:space:]]*[A-Za-z_]' "$OP_ENV_MANIFEST" 2>/dev/null; then
+  check "1Password env vars (GH_TOKEN, ...)" "$OP_LOGIN_CACHE" "op-login"
+fi
+case "$profile" in
+{{- range $name, $x := .profiles.list }}{{ with get $x "aws_profile" }}
+"{{ $name }}") check "AWS credentials" "$AWS_CREDS_CACHE" "aws-login {{ . }}" ;;
+{{- end }}{{ end }}
+esac
 if [ "${DOTFILES_SSH_USE_LOCAL_AGENT:-}" = 1 ]; then
   if SSH_AUTH_SOCK="$HOME/.ssh/local-agent.sock" ssh-add -l >/dev/null 2>&1; then
     echo "ok       SSH explicitly using local-agent cache"

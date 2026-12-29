@@ -51,6 +51,7 @@ README.md
 CLAUDE.md
 AGENTS.md
 docs
+scripts
 dotfiles.iml
 tests
 {{- end }}

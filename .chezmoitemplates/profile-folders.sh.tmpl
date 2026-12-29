@@ -1,0 +1,20 @@
+# The project folder of every account profile but the default one. Not a link: programs
+# that ask for the real folder would use the '{{ .profiles.default }}' accounts in it.
+for p in{{ range $name, $_ := .profiles.list }}{{ if ne $name $.profiles.default }} {{ $name }}{{ end }}{{ end }}; do
+  if [ -L "$HOME/projects-$p" ] || { [ -e "$HOME/projects-$p" ] && [ ! -d "$HOME/projects-$p" ]; }; then
+    echo "~/projects-$p must be a real folder, not a link or file. Correct that, then apply again." >&2
+    exit 1
+  fi
+  # Made before the comparison: a link to a folder that is still missing leads there too.
+  [ -d "$HOME/projects-$p" ] || mkdir -m 755 "$HOME/projects-$p"
+  for d in "$HOME/projects" "$HOME/projects-{{ .profiles.default }}"; do
+    up="$(cd "$d" 2>/dev/null && pwd -P)" || continue
+    while [ "$up" != / ]; do
+      if [ "$up" -ef "$HOME/projects-$p" ] || [ "$up" -ef "$HOME/.account-profiles/$p" ]; then
+        echo "$d leads into a folder of the '$p' profile. Correct the link, then apply again." >&2
+        exit 1
+      fi
+      up="$(dirname "$up")"
+    done
+  done
+done

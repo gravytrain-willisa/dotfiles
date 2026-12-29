@@ -25,6 +25,24 @@ git:
       email: nemiseph@hotmail.com
       ssh_key_fingerprint: "SHA256:ueG9R5xMJX0mSpBwsz05dmpXpxh897mPXUIcKuS0PPo"
 
+# Account profiles: which accounts a shell uses. Every shell has exactly one; see
+# "Account profile" in dot_config/dotfiles/env.sh.tmpl for how it is chosen.
+# The default one keeps every tool's normal folder. Each other profile <name> has
+#   ~/projects-<name>            its repositories; being in there selects it
+#   ~/.account-profiles/<name>   its Claude, Codex, Antigravity, OpenCode, gh and T3 Code data
+#   git-repos-<name>.txt and op-env-vars-<name>.txt in dot_config/dotfiles, both optional
+# Adding one, for example a client, is one line: `acme: {}`. Settings, all optional:
+#   aws_profile    aws-vault profile that login-all signs in to; other profiles can't use it
+#   git_owner      Git identity in its folder when no remote matches git.ssh_accounts
+#   op_account_id, op_vault_id   its own 1Password account; otherwise the one in `1password`
+profiles:
+  default: gravytrain
+  list:
+    gravytrain:
+      aws_profile: gravytrain
+    personal:
+      git_owner: nemiseph
+
 aws:
   default_region: eu-west-2
 

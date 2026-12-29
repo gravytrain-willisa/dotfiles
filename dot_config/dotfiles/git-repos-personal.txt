@@ -1,0 +1,2 @@
+# git-repos.txt for the 'personal' profile: cloned into ~/projects-personal.
+# Same format: one full SSH clone URL per line.

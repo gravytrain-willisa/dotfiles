@@ -61,7 +61,7 @@ run_t3() { env -i HOME="$tmp/t3home" PATH="$tmp/bin:/usr/bin:/bin" /bin/bash "$t
 test "$(run_t3)" = installer-ran || fail '0033 did not run the installer'
 : > "$tmp/t3home/.local/bin/t3"
 test -z "$(run_t3)" || fail '0033 ran although t3 exists'
-render linux dot_zshrc.tmpl | grep -Fx '    t3 update' >/dev/null || fail 'update-all does not update t3 on Linux'
+render linux dot_zshrc.tmpl | grep -Fx '    env -u T3CODE_HOME t3 update' >/dev/null || fail 'update-all does not update t3 on Linux'
 if render darwin dot_zshrc.tmpl | grep -F 't3 update' >/dev/null; then fail 'update-all updates t3 on macOS'; fi
 
 for platform in linux darwin; do
