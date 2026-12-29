@@ -114,7 +114,16 @@ git -C "$tmp/urls" remote add https https://github.com/nemiseph/repo.git
 [ "$(GIT_CONFIG_GLOBAL="$tmp/gitconfig" git -C "$tmp/urls" remote get-url work)" = 'git@github.com:someone/repo.git' ]
 [ "$(GIT_CONFIG_GLOBAL="$tmp/gitconfig" git -C "$tmp/urls" remote get-url client)" = 'git@github.com-client-owner:client-owner/repo.git' ]
 [ "$(GIT_CONFIG_GLOBAL="$tmp/gitconfig" git -C "$tmp/urls" remote get-url client-ssh)" = 'ssh://git@github.com-client-owner-two/client-owner-two/repo.git' ]
-[ "$(GIT_CONFIG_GLOBAL="$tmp/gitconfig" git -C "$tmp/urls" remote get-url https)" = 'https://github.com/nemiseph/repo.git' ]
+# HTTPS: never for a configured owner, and for others only to read.
+[ "$(GIT_CONFIG_GLOBAL="$tmp/gitconfig" git -C "$tmp/urls" remote get-url https)" = 'git@github.com-nemiseph:nemiseph/repo.git' ]
+[ "$(GIT_CONFIG_GLOBAL="$tmp/gitconfig" git -C "$tmp/urls" remote get-url --push https)" = 'git@github.com-nemiseph:nemiseph/repo.git' ]
+git -C "$tmp/urls" remote add other-https https://github.com/someone/repo.git
+[ "$(GIT_CONFIG_GLOBAL="$tmp/gitconfig" git -C "$tmp/urls" remote get-url other-https)" = 'https://github.com/someone/repo.git' ]
+[ "$(GIT_CONFIG_GLOBAL="$tmp/gitconfig" git -C "$tmp/urls" remote get-url --push other-https)" = 'git@github.com:someone/repo.git' ]
+git -C "$tmp/urls" remote set-url --push personal https://github.com/nemiseph/repo.git
+[ "$(GIT_CONFIG_GLOBAL="$tmp/gitconfig" git -C "$tmp/urls" remote get-url --push personal)" = 'git@github.com-nemiseph:nemiseph/repo.git' ]
+git -C "$tmp/urls" remote add other-host https://example.test/nemiseph/repo.git
+[ "$(GIT_CONFIG_GLOBAL="$tmp/gitconfig" git -C "$tmp/urls" remote get-url --push other-host)" = 'https://example.test/nemiseph/repo.git' ]
 
 git init -q "$tmp/profile-work"
 git -C "$tmp/profile-work" remote add origin git@github.com:gravytrain-willisa/repo.git
@@ -139,6 +148,14 @@ git -C "$tmp/profile-client" remote add origin git@github.com:client-owner/repo.
 git init -q "$tmp/profile-default"
 git -C "$tmp/profile-default" remote add origin git@github.com:unlisted-owner/repo.git
 [ "$(GIT_CONFIG_GLOBAL="$tmp/gitconfig" git -C "$tmp/profile-default" config user.email)" = 'andrew@gravytrain.co.uk' ]
+
+# A profile's folder falls back to its git_owner; a matching owner still decides.
+git init -q "$test_home/projects-personal/third-party"
+git -C "$test_home/projects-personal/third-party" remote add origin https://github.com/unlisted-owner/repo.git
+[ "$(GIT_CONFIG_GLOBAL="$tmp/gitconfig" git -C "$test_home/projects-personal/third-party" config user.email)" = 'nemiseph@hotmail.com' ]
+[ "$(GIT_CONFIG_GLOBAL="$tmp/gitconfig" git -C "$test_home/projects-personal/third-party" config user.signingkey)" = "$test_home/.config/git/signing_keys/$personal_suffix.pub" ]
+git -C "$test_home/projects-personal/third-party" remote set-url origin git@github.com:gravytrain-willisa/repo.git
+[ "$(GIT_CONFIG_GLOBAL="$tmp/gitconfig" git -C "$test_home/projects-personal/third-party" config user.email)" = 'andrew@gravytrain.co.uk' ]
 
 git init -q "$tmp/profile-multiple-remotes"
 git -C "$tmp/profile-multiple-remotes" remote add origin git@github.com:gravytrain-willisa/repo.git

@@ -1,0 +1,43 @@
+#!/bin/bash
+# Folders for every account profile in .chezmoidata/dotfiles.yaml except the default
+# one, which keeps the tools' normal folders. Runs on every apply and only adds what is
+# missing: Codex refuses to start without its folder.
+set -euo pipefail
+umask 077
+
+{{ template "profile-folders.sh.tmpl" . }}
+for p in{{ range $name, $_ := .profiles.list }}{{ if ne $name $.profiles.default }} {{ $name }}{{ end }}{{ end }}; do
+  d="$HOME/.account-profiles/$p"
+  for x in "$HOME/.account-profiles" "$d" "$d/claude" "$d/codex" "$d/antigravity" "$d/opencode" "$d/gh" "$d/t3"; do
+    [ ! -L "$x" ] || { echo "$x is a link, so profiles could share sign-ins. Make it a real folder, then apply again." >&2; exit 1; }
+  done
+  mkdir -p "$d/claude" "$d/codex" "$d/antigravity" "$d/opencode" "$d/gh" "$d/t3" "$HOME/.claude/ide"
+  # IntelliJ's Claude plugin writes its link files to the normal folder only.
+  [ -e "$d/claude/ide" ] || [ -L "$d/claude/ide" ] || ln -s "$HOME/.claude/ide" "$d/claude/ide"
+  [ -e "$d/codex/config.toml" ] || cat >"$d/codex/config.toml" <<'EOF'
+# Seeded once by the dotfiles, then yours to edit. Keep these two lines: they
+# hold this profile's sign-ins in this folder instead of the shared system keychain.
+cli_auth_credentials_store = "file"
+mcp_oauth_credentials_store = "file"
+EOF
+done
+
+# Saved logins from before a change of accounts, which no shell loads any more.
+if [ -f "$HOME/.config/dotfiles/env.sh" ]; then
+  keep=""
+  for p in{{ range $name, $_ := .profiles.list }} {{ $name }}{{ end }}; do
+    keep="$keep $(env -i HOME="$HOME" PATH=/usr/bin:/bin DOTFILES_PROFILE="$p" /bin/sh -c '. "$HOME/.config/dotfiles/env.sh"; echo "$DOTFILES_PROFILE_APPLIED"')"
+  done
+  for f in "$HOME"/.cache/op-env-cache* "$HOME"/.cache/aws-login-cache* "$HOME"/.cache/codeartifact-token-*; do
+    [ -f "$f" ] || continue
+    for stamp in $keep; do
+      case "$f" in *"-$stamp") continue 2 ;; esac
+    done
+    case "${f##*/}" in # only names that a version of these dotfiles gave
+    op-env-cache | aws-login-cache{{ range $aws, $domains := .codeartifact }}{{ range $domains }} | codeartifact-token-{{ $aws }}-{{ .domain }}{{ end }}{{ end }}) ;;
+    *-*.[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+    *) continue ;;
+    esac
+    rm -f "$f"
+  done
+fi

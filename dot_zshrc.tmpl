@@ -22,10 +22,8 @@ plugins=(git)
 # starship prompt — same prompt on both platforms since it's one binary
 # (installed via brew-packages.txt) rather than oh-my-zsh's theme system,
 # which historically needed platform-specific tweaks (e.g. font/glyph
-# fallbacks) to look right on both. No custom starship.toml yet — runs on
-# starship's own default config, which is already identical across
-# platforms; only worth chezmoi-managing once there's an actual
-# customization to pin down. Must load after oh-my-zsh above: oh-my-zsh.sh
+# fallbacks) to look right on both. dot_config/starship.toml is starship's
+# default prompt with the account profile in front. Must load after oh-my-zsh above: oh-my-zsh.sh
 # unconditionally sets $PROMPT itself, so initializing starship first would
 # just get overwritten.
 command -v starship >/dev/null 2>&1 && eval "$(starship init zsh)"
@@ -126,8 +124,30 @@ _cache_write() {
   ( umask 077; cat >"$1" )
 }
 
+# _dotfiles_owns_aws_profile <aws-vault profile> — keeps one account profile's AWS login
+# out of another's shells. Names listed nowhere in .chezmoidata/dotfiles.yaml pass.
+_dotfiles_owns_aws_profile() {
+  local owner="$(_dotfiles_aws_owner "$1")"
+  [ "${owner:-$DOTFILES_PROFILE}" = "$DOTFILES_PROFILE" ] && return 0
+  echo "'$1' belongs to the '$owner' profile and this is a '$DOTFILES_PROFILE' shell. Use a terminal in that profile's folder (cd-projects $owner)." >&2
+  return 1
+}
+
+# _dotfiles_aws_profile — the aws-vault profile login-all uses in this account profile, if any.
+_dotfiles_aws_profile() {
+  case "$DOTFILES_PROFILE" in
+{{- range $name, $x := .profiles.list }}{{ with get $x "aws_profile" }}
+  "{{ $name }}") echo "{{ . }}" ;;
+{{- end }}{{ end }}
+  esac
+}
+
+# _op_has_entries — this profile's manifest lists something to log in to.
+_op_has_entries() { grep -q '^[[:space:]]*[A-Za-z_]' "$OP_ENV_MANIFEST" 2>/dev/null; }
+
 # op-login [--refresh] — exports whatever env vars are listed in
-# op-env-vars.txt into this shell, each pulled from the mapped 1Password
+# op-env-vars.txt (op-env-vars-<profile>.txt outside the default profile) into
+# this shell, each pulled from the mapped 1Password
 # credential. Generic by design: adding a new tool's API key later is a
 # one-line manifest edit, not a new shell function. Tries one `op inject`
 # covering every mapped var first, so the common case (everything resolves
@@ -148,9 +168,9 @@ _cache_write() {
 op-login() {
   local refresh=0
   case "$1" in --refresh|-f) refresh=1 ;; esac
-  local manifest="$HOME/.config/dotfiles/op-env-vars.txt"
+  local manifest="$OP_ENV_MANIFEST"
   if [ ! -f "$manifest" ]; then
-    echo "op-login: $manifest not found" >&2
+    echo "op-login: the '$DOTFILES_PROFILE' profile has no op-env-vars list (see dot_config/dotfiles in the dotfiles repo)" >&2
     return 1
   fi
   local template="" var ref count=0
@@ -167,7 +187,7 @@ op-login() {
   fi
 
   if [ "$refresh" -eq 0 ] && _op_cache_usable; then
-    . "$OP_ENV_CACHE"
+    _dotfiles_load_op_cache
     echo "Loaded $count env var(s) from the 1Password cache (op-login --refresh to re-query)." >&2
     return 0
   fi
@@ -180,7 +200,8 @@ op-login() {
       export "$key=$val"
       cache="${cache}export ${key}=${(q)val}"$'\n'
     done <<<"$resolved"
-    printf '%s' "$cache" | _cache_write "$OP_ENV_CACHE"
+    printf '%s' "$cache" | _cache_write "$OP_LOGIN_CACHE"
+    _dotfiles_load_op_cache
     echo "Exported $count env var(s) from 1Password ($manifest)." >&2
     return 0
   fi
@@ -190,7 +211,7 @@ op-login() {
   while read -r var ref; do
     case "$var" in ''|'#'*) continue ;; esac
     if val="$(op read "$ref" 2>/dev/null </dev/null)"; then
-      export "$var=$val"
+      export "$var=$val" DOTFILES_PROFILE_VARS="$DOTFILES_PROFILE_VARS $var"
       cache="${cache}export ${var}=${(q)val}"$'\n'
       exported=$((exported + 1))
     else
@@ -201,7 +222,7 @@ op-login() {
   # Only cache a complete result: a partial cache would be treated as fresh
   # and stop the next op-login from retrying whatever failed.
   if [ "$failed" -eq 0 ]; then
-    printf '%s' "$cache" | _cache_write "$OP_ENV_CACHE"
+    printf '%s' "$cache" | _cache_write "$OP_LOGIN_CACHE"
   fi
   echo "Exported $exported env var(s), $failed failed (from $manifest)." >&2
   [ "$failed" -eq 0 ]
@@ -224,11 +245,12 @@ aws-login() {
     echo "usage: aws-login [--refresh] <profile>" >&2
     return 1
   fi
+  _dotfiles_owns_aws_profile "$1" || return 1
   local output
   if [ "$refresh" -eq 0 ] && _aws_cache_usable "$1"; then
     # Same profile logged in within DOTFILES_CACHE_TTL (see "Login-result
     # caching" above): reuse it — no aws-vault, so no 1Password prompt.
-    . "$AWS_LOGIN_CACHE"
+    . "$AWS_CREDS_CACHE"
     echo "AWS credentials for '$1' loaded from cache (aws-login --refresh $1 to re-authorize)." >&2
   else
     output="$(aws-vault export "$1" --format=export-env --duration=12h)" || return 1
@@ -246,7 +268,7 @@ aws-login() {
         printf '%s\n' "$output"
         echo "export AWS_ACCOUNT_ID=${(q)AWS_ACCOUNT_ID}"
         echo "export AWS_LOGIN_PROFILE=${(q)1}"
-      } | _cache_write "$AWS_LOGIN_CACHE"
+      } | _cache_write "$AWS_CREDS_CACHE"
     fi
     echo "AWS credentials for '$1' exported into this shell (valid 12h)." >&2
   fi
@@ -263,7 +285,7 @@ aws-login() {
 # aws-logout — forget the cached/exported AWS credentials, so the next
 # aws-login goes back to aws-vault (and 1Password).
 aws-logout() {
-  rm -f "$AWS_LOGIN_CACHE"
+  rm -f "$AWS_CREDS_CACHE"
   unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN \
     AWS_CREDENTIAL_EXPIRATION AWS_SESSION_EXPIRATION AWS_ACCOUNT_ID AWS_LOGIN_PROFILE
   echo "AWS credentials cleared from this shell and the login cache." >&2
@@ -271,7 +293,7 @@ aws-logout() {
 
 # _aws_cache_usable <profile> — cache is fresh and was written for <profile>.
 _aws_cache_usable() {
-  _cache_fresh "$AWS_LOGIN_CACHE" && grep -qxF "export AWS_LOGIN_PROFILE=${(q)1}" "$AWS_LOGIN_CACHE"
+  _cache_fresh "$AWS_CREDS_CACHE" && grep -qxF "export AWS_LOGIN_PROFILE=${(q)1}" "$AWS_CREDS_CACHE"
 }
 
 {{ template "git-signing-key.sh.tmpl" . }}
@@ -383,7 +405,8 @@ ssh-logout() {
 # to log in surfaces immediately as a reminder instead of failing later
 # mid-command.
 dotfiles-login-reminder() {
-  local manifest="$HOME/.config/dotfiles/op-env-vars.txt"
+  [ "$DOTFILES_PROFILE" = "{{ .profiles.default }}" ] || echo "Using the '$DOTFILES_PROFILE' profile." >&2
+  local manifest="$OP_ENV_MANIFEST"
   if [ -f "$manifest" ]; then
     local var ref val missing=0
     while read -r var ref; do
@@ -397,7 +420,7 @@ dotfiles-login-reminder() {
     [ "$missing" -eq 1 ] && echo "Reminder: run 'op-login' to export 1Password-backed API keys into this shell." >&2
   fi
 
-  if [ -z "$AWS_ACCOUNT_ID" ]; then
+  if [ -z "$AWS_ACCOUNT_ID" ] && [ -n "$(_dotfiles_aws_profile)" ]; then
     echo "Reminder: run 'aws-login <profile>' to export AWS credentials (also refreshes CodeArtifact/ECR auth) into this shell." >&2
   fi
 
@@ -444,6 +467,7 @@ dotfiles-login-reminder
 
 codeartifact_auth() {
   local aws_profile="$1"
+  _dotfiles_owns_aws_profile "$aws_profile" || return 1
   if [ -z "$AWS_ACCOUNT_ID" ]; then
     echo "codeartifact_auth: AWS_ACCOUNT_ID not set — run 'aws-login <profile>' first" >&2
     return 1
@@ -479,7 +503,7 @@ codeartifact_auth() {
   while IFS=':' read -r domain repository token_env scopes_csv; do
     [ -z "$domain" ] && continue
 
-    local token_cache="$HOME/.cache/codeartifact-token-${aws_profile}-${domain}"
+    local token_cache="$HOME/.cache/codeartifact-token-${aws_profile}-${domain}-$DOTFILES_PROFILE_APPLIED"
     local threshold=$((CODEARTIFACT_TOKEN_TTL - 3600)) # refresh with <1h left
     local token=""
     if [ -f "$token_cache" ]; then
@@ -797,9 +821,10 @@ update-all() {
 
   # T3 Code's CLI comes from its own installer (run_once_0033), not brew. On
   # macOS the desktop app keeps its bundled `t3` current.
+  # Always the normal T3 Code: in another profile T3CODE_HOME names that profile's data.
   if command -v t3 >/dev/null 2>&1; then
     echo "==> t3 update" >&2
-    t3 update
+    env -u T3CODE_HOME t3 update
   fi
 {{- end }}
 
@@ -858,14 +883,18 @@ alias docker-prune-all='docker system prune --volumes -f'
 # AWS
 alias aws-login-gravytrain='aws-login gravytrain'
 
-# login-all [--refresh] — op-login and aws-login gravytrain. SSH uses
+# login-all [--refresh] — op-login and aws-login for this shell's account profile. SSH uses
 # 1Password directly by default; run ssh-login separately only when a tool
 # requires the temporary Linux-agent cache.
 login-all() {
-  local flag="" rc=0
+  local flag="" rc=0 aws_profile="$(_dotfiles_aws_profile)"
   case "$1" in --refresh|-f) flag="--refresh" ;; esac
-  op-login $flag || rc=1
-  aws-login $flag gravytrain || rc=1
+  if ! _op_has_entries && [ -z "$aws_profile" ]; then
+    echo "login-all: the '$DOTFILES_PROFILE' profile has no 1Password entries and no aws_profile, so there is nothing to log in to." >&2
+    return 0
+  fi
+  if _op_has_entries; then op-login $flag || rc=1; fi
+  if [ -n "$aws_profile" ]; then aws-login $flag "$aws_profile" || rc=1; fi
   return $rc
 }
 
@@ -917,7 +946,19 @@ alias gradle-show-dependency-updates='./gradlew --refresh-dependencies dependenc
 alias npm-recreate-package-lock='echo "{}" > package-lock.json && rm -rf node_modules/ && npm i'
 
 # Navigation
-alias cd-projects='cd $HOME/projects'
+# _dotfiles_projects_dir [profile] — where that profile's repositories are. The default
+# profile's is always reachable as ~/projects (see run_onchange_0018-clone-git-repos).
+_dotfiles_projects_dir() {
+  case "${1:-$DOTFILES_PROFILE}" in
+  "{{ .profiles.default }}") echo "$HOME/projects" ;;
+{{- range $name, $_ := .profiles.list }}{{ if ne $name $.profiles.default }}
+  "{{ $name }}") echo "$HOME/projects-{{ $name }}" ;;
+{{- end }}{{ end }}
+  *) echo "no such profile: $1 (there are:{{ range $name, $_ := .profiles.list }} {{ $name }}{{ end }})" >&2; return 1 ;;
+  esac
+}
+# cd-projects [profile] — to that profile's repositories; without one, this shell's.
+cd-projects() { local dir; dir="$(_dotfiles_projects_dir "$1")" && cd "$dir"; }
 alias cd-chezmoi='cd $HOME/.local/share/chezmoi'
 
 {{- if and (eq .chezmoi.os "linux") (contains "microsoft" (.chezmoi.kernel.osrelease | lower)) }}
@@ -927,15 +968,16 @@ alias cd-chezmoi='cd $HOME/.local/share/chezmoi'
 alias delete-zone-identifiers="find . -type f -name '*:Zone.Identifier' -print -delete"
 {{- end }}
 
-# Git maintenance across every repo under ~/projects (where git-repos.txt's
-# clones land, one directory per repo, no nesting) — `*(N/)` is zsh's inline
-# null_glob + "directories only" qualifier, so an empty/missing ~/projects
-# doesn't error the loop out. Runs in a subshell per repo (`(cd ... && ...)`)
+# Git maintenance across every repo of this shell's account profile: ~/projects, or
+# ~/projects-<profile> when you are in there (where the clones of git-repos*.txt
+# land, one directory per repo, no nesting) — `*(N/)` is zsh's inline null_glob +
+# "directories only" qualifier, so an empty/missing folder doesn't error the loop out. Runs in a subshell per repo (`(cd ... && ...)`)
 # so a failure in one repo can't leave the calling shell's cwd changed, and
 # doesn't abort the loop — best-effort across every repo, not all-or-nothing.
 _git_all_projects() {
-  local dir
-  for dir in $HOME/projects/*(N/); do
+  local dir root
+  root="$(_dotfiles_projects_dir)" || return 1
+  for dir in $root/*(N/); do
     [ -e "$dir/.git" ] || continue
     echo "==> ${dir%/}" >&2
     (cd "$dir" && "$@")
@@ -1101,7 +1143,7 @@ Help:
   help                              Show this list.
 
 Credential/ secret management:
-  login-all [--refresh]             Run op-login and aws-login gravytrain; SSH uses 1Password directly by default.
+  login-all [--refresh]             Run op-login and aws-login for this account profile; SSH uses 1Password directly by default.
   aws-login [--refresh] <profile>   Export AWS credentials for <profile> (12h); also refreshes CodeArtifact + ECR auth. Reused from cache across shells (see credential_cache_hours); --refresh re-authorizes.
   aws-login-gravytrain              Alias for `aws-login gravytrain`.
   aws-logout                        Clear the AWS credentials from this shell and the login cache.
@@ -1111,7 +1153,10 @@ Credential/ secret management:
   git-signing-key-refresh           Verify configured signing fingerprints against the SSH agent and rebuild allowed_signers.
 {{- end }}
   ssh-logout                        Remove local-agent keys and return this shell to direct 1Password SSH.
-  dotfiles-env-status               Read-only, non-interactive: report op/aws caches and SSH agent mode.
+{{- if eq .chezmoi.os "darwin" }}
+  open                              Start an app without handing it this terminal's accounts.
+{{- end }}
+  dotfiles-env-status               Read-only, non-interactive: report account profile, op/aws caches and SSH agent mode.
 
 Updates/maintenance:
   update-all                        Update chezmoi, Homebrew/Linuxbrew, apt (Linux/ WSL only), SDKMAN, Node patch versions, npm globals, the winget-installed Windows CLIs and desktop apps (WSL only; on macOS the desktop apps update themselves), and the JRebel agent (WSL only).
@@ -1131,10 +1176,10 @@ npm:
   npm-recreate-package-lock         Recreate package-lock.json and node_modules from scratch.
 
 Navigation:
-  cd-projects                       cd to ~/projects.
+  cd-projects [profile]             cd to ~/projects, or ~/projects-<profile> in or for another account profile.
   cd-chezmoi                        cd to ~/.local/share/chezmoi (the chezmoi source directory).
 
-Git maintenance (every repo under ~/projects):
+Git maintenance (every repo of this shell's account profile):
   git-fetch-all                     git fetch --all --tags --force --prune --prune-tags, in every repo.
   git-cleanup-all                   git gc --aggressive, in every repo.
 
@@ -1169,3 +1214,32 @@ EOF
 # system shell) already provides it — `whence` checks aliases/functions/
 # builtins/commands alike, not just $PATH.
 whence ll >/dev/null || alias ll='ls -lah'
+
+# Account profile (env.sh) --------------------------------------------------------
+
+# A terminal follows its folder: switch when a `cd` crosses into another profile's.
+# First among the hooks: nvm's may install things for the folder just entered.
+if [ -n "$_dotfiles_terminal" ]; then
+  _dotfiles_profile_chpwd() {
+    local before="$DOTFILES_PROFILE"
+    DOTFILES_PROFILE="" # not unset: that would end the export too
+    _dotfiles_resolve_profile
+    [ "$before" != "$DOTFILES_PROFILE" ] || return 0
+    _dotfiles_parent="$before"
+    _dotfiles_apply_profile
+    # Quiet in subshells: nvm runs `cd` inside $(...) while looking things up.
+    [ "$ZSH_SUBSHELL" -gt 0 ] || echo "dotfiles: switched to the '$DOTFILES_PROFILE' profile" >&2
+  }
+  chpwd_functions=(_dotfiles_profile_chpwd $chpwd_functions)
+fi
+
+{{- if eq .chezmoi.os "darwin" }}
+# `open` hands this shell's variables to the app it starts, so a personal terminal would
+# start the normal T3 Code with personal accounts. Start it clean instead, as the Dock would.
+_dotfiles_start_clean() { ( _dotfiles_unload_direnv; unset DOTFILES_PROFILE DOTFILES_PROFILE_APPLIED TERM_PROGRAM; _dotfiles_parent='!'; unset -m 'T3CODE_*'; _dotfiles_drop_logins; _dotfiles_drop_folders; command "$@" ) }
+function open { _dotfiles_start_clean open "$@" }
+{{- end }}
+
+# `brew shellenv` above put Homebrew's folder first. Our wrappers win again, for what this
+# shell starts too: `opencode` must not be Homebrew's own in another profile.
+path=("$HOME/.local/bin" ${path:#$HOME/.local/bin})

@@ -1,0 +1,41 @@
+#!/bin/sh
+# Managed by chezmoi — edit dot_local/bin/executable_gh.tmpl in the dotfiles source
+# repo, not this file directly.
+#
+# gh keeps its tokens in the system keychain, and takes the last one stored there if it
+# finds none of its own: maybe another account profile's. So only the default profile uses
+# the keychain. The others keep theirs in their own folder (hosts.yml, readable by you
+# only), and gh refuses in any profile until that has its own sign-in or token.
+{{ template "real-program.sh.tmpl" (dict "root" . "name" "gh") }}
+host="${GH_HOST:-github.com}"
+case "$host" in
+github.com|*.ghe.com) token="${GH_TOKEN:-}${GITHUB_TOKEN:-}" ;;
+*) token="${GH_ENTERPRISE_TOKEN:-}${GITHUB_ENTERPRISE_TOKEN:-}" ;;
+esac
+if [ "$DOTFILES_PROFILE" = "{{ .profiles.default }}" ]; then
+  own_token=
+else
+  own_token=1
+  case "${1:-} ${2:-}" in "auth login"|"auth refresh") set -- "$@" --insecure-storage ;; esac
+fi
+if [ -z "$token" ] &&
+  ! awk -v host="$host:" -v own="$own_token" '
+    { gsub(/"/, "") }
+    /^[^ ]/ { on = ($1 == host) }
+    !on { next }
+    /^        [^ ]/ { name = $1; sub(/:$/, "", name) }                          # users: <name>:
+    /^            [^ ]/ && $1 ~ /^(refreshable_)?oauth_token:$/ { has[name] = 1 } # its token, of either kind
+    /^    user:/ { active = $2 }
+    END { exit !(active != "" && (!own || has[active])) }' \
+    "${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml" 2>/dev/null; then
+  case "${1:-} ${2:-}" in
+  "auth login"|"auth status"|"auth logout"|"help "*|"--help "*|"--version "*|"version "*|" ") ;;
+  *)
+    echo "gh: the '$DOTFILES_PROFILE' profile is not signed in to GitHub. Run 'gh auth login' in its folder (or op-login, if it keeps GH_TOKEN in 1Password)." >&2
+    exit 4 ;; # gh's own code for "needs sign-in"
+  esac
+fi
+# What gh gives Git ("gh auth setup-git") and its extensions to call: this wrapper, not the
+# real program, so that HTTPS remotes get the right account too.
+export GH_PATH="$HOME/.local/bin/gh"
+exec "$real" "$@"

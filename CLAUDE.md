@@ -41,7 +41,7 @@ chezmoi state delete-bucket --bucket=scriptState
 
 ### Templating and shared data
 
-`.chezmoidata/dotfiles.yaml` is the single source of config values (shell choice, git identity, GitHub username, AWS default region, per-profile CodeArtifact config, RDS system prefixes, direct-SSH server hostnames) read by every `*.tmpl` file via chezmoi's Go templating (sprig functions available). Never hardcode a value in a script that already exists in this YAML — add/read it from there instead so there's one place to change it.
+`.chezmoidata/dotfiles.yaml` is the single source of config values (shell choice, git identity, GitHub username, AWS default region, per-profile CodeArtifact config, RDS system prefixes, direct-SSH server hostnames, account profiles) read by every `*.tmpl` file via chezmoi's Go templating (sprig functions available). Never hardcode a value in a script that already exists in this YAML — add/read it from there instead so there's one place to change it.
 
 **chezmoi's template execution errors on missing map keys** — it does not fall back to Go's default "invalid reflect value is falsy" behavior. `{{ if .someOptionalField }}` throws `map has no entry for key "someOptionalField"` if a YAML map in a `range` doesn't set that key on every item. Use sprig's `hasKey` for existence checks on optional per-item fields instead:
 
@@ -91,6 +91,19 @@ Several manifests share a convention worth knowing before editing them:
 - `docker-images.txt`: `image[:tag] [platform]` — `platform` is optional, only for single-arch images.
 - `beanstalk-github-migrations.txt`: `<beanstalk clone URL> <github clone URL>` — the beanstalk URL must also have its own active (uncommented) line in `git-repos.txt`, since this manifest only migrates a repo already cloned from there, never clones one itself. Remove a repo's line once its migration is complete.
 
+- `git-repos.txt` / `op-env-vars.txt` are the default account profile's; `git-repos-<profile>.txt` / `op-env-vars-<profile>.txt` are another's, both optional. Scripts hash and read them through `profile-manifests.tmpl`.
+
+### Account profiles
+
+Gravytrain's accounts are the default everywhere; `profiles` in `.chezmoidata/dotfiles.yaml` lists the others (see [docs/account-profiles.md](docs/account-profiles.md), and item 34 of [docs/setup-sequence.md](docs/setup-sequence.md) for the reasons). `env.sh` picks one per shell and exports its folders and logins. When changing anything here:
+
+- **A new variable that carries a login or names a sign-in folder** must also be dropped when a shell changes profile: `_dotfiles_drop_logins` / `_dotfiles_drop_folders` in `env.sh.tmpl`. `*_API_KEY`, `*CODEARTIFACT_AUTH_TOKEN` and the names in the `op-env-vars*.txt` lists are covered already.
+- **A new tool with its own sign-in** needs a folder per profile (`_dotfiles_folder` in `env.sh.tmpl`, and `run_after_0036`), or a wrapper if it can't be pointed at one.
+- **Never write a login cache under a fixed name.** Use `$OP_LOGIN_CACHE`, `$AWS_CREDS_CACHE` or the `$DOTFILES_PROFILE_APPLIED` suffix.
+- **Don't name a profile in a script**; `{{ .profiles.default }}` and a `range` over `.profiles.list` keep it to one place.
+- No `cd` in the functions of `env.sh` that the `chpwd` hook calls, also not in `$(...)`: zsh would call the hook again.
+- Run `bash tests/test-account-profiles.sh` (macOS only, about a minute; it applies the repo to a throwaway home with fake logins).
+
 ### Every `winget.exe install --id X` needs a matching upgrade entry
 
 Some Windows-native binaries (`aws-vault.exe`, `aws.exe`, `sam.cmd`, `op.exe`, `starship.exe`) are installed via `winget.exe install --id ...` in `run_once_0015-install-aws-vault.sh.tmpl` and `run_once_0019-configure-powershell-profile.sh.tmpl`, invoked from WSL through interop. These live entirely outside WSL's own package managers, so `update-all`'s `brew`/`apt`/npm/SDKMAN steps never touch them — the only thing that upgrades them is the WSL-only winget loop in `update-all` (`dot_zshrc.tmpl`).
@@ -111,7 +124,7 @@ aws-login <profile>
   → ecr_auth                       (aws ecr get-login-password | docker login)
 ```
 
-`.codeartifact` in `.chezmoidata/dotfiles.yaml` is keyed by aws-vault profile name, each mapped to a list of `{domain, repository, npm_scopes?, env?}` entries — a profile can have more than one CodeArtifact domain. `env` defaults to `CODEARTIFACT_AUTH_TOKEN`; give every npm-backed domain within the same profile a distinct `env` or their tokens clobber each other. `npm_scopes` is only set for npm-backed domains — when present, `codeartifact_auth` writes a `${<env>}`-placeholder (not the literal token) into npm's registry config per scope, so the real secret only ever lives in the exported env var / the per-profile-per-domain cache file at `~/.cache/codeartifact-token-<profile>-<domain>`, never in `.npmrc` on disk.
+`.codeartifact` in `.chezmoidata/dotfiles.yaml` is keyed by aws-vault profile name, each mapped to a list of `{domain, repository, npm_scopes?, env?}` entries — a profile can have more than one CodeArtifact domain. `env` defaults to `CODEARTIFACT_AUTH_TOKEN`; give every npm-backed domain within the same profile a distinct `env` or their tokens clobber each other. `npm_scopes` is only set for npm-backed domains — when present, `codeartifact_auth` writes a `${<env>}`-placeholder (not the literal token) into npm's registry config per scope, so the real secret only ever lives in the exported env var / the per-profile-per-domain cache file at `~/.cache/codeartifact-token-<profile>-<domain>-<stamp>`, never in `.npmrc` on disk.
 
 Both `codeartifact_auth` and `ecr_auth` bail with a clear error if called directly without `AWS_ACCOUNT_ID` set — they assume `aws-login` ran first and are not meant to be called standalone.
 
@@ -119,7 +132,7 @@ Both `codeartifact_auth` and `ecr_auth` bail with a clear error if called direct
 
 ### Everything else in `dot_zshrc.tmpl`
 
-Also defines: `op-login` (generic 1Password → env var injection, driven by `op-env-vars.txt`), `dotfiles-login-reminder` (auto-runs on shell startup, read-only — checks whether `op-login`/`aws-login` have been run and reminds if not, no API calls of its own, and points at `help`), `update-all` (chains `chezmoi update` + brew + apt + SDKMAN updates), and the "Aliases" block at the bottom (`gradle-refresh-dependencies`, the `*-connect-to-jump-server` wrappers, and `git-fetch-all`/`git-cleanup-all` are shell functions rather than plain aliases specifically because they need positional arguments or looping — a plain `alias` can't do either). `git-fetch-all`/`git-cleanup-all` loop every repo under `~/projects` via `_git_all_projects`, a private helper (leading `_`, not listed in `help`) shared by both.
+Also defines: `op-login` (generic 1Password → env var injection, driven by `op-env-vars.txt`), `dotfiles-login-reminder` (auto-runs on shell startup, read-only — checks whether `op-login`/`aws-login` have been run and reminds if not, no API calls of its own, and points at `help`), `update-all` (chains `chezmoi update` + brew + apt + SDKMAN updates), and the "Aliases" block at the bottom (`gradle-refresh-dependencies`, the `*-connect-to-jump-server` wrappers, and `git-fetch-all`/`git-cleanup-all` are shell functions rather than plain aliases specifically because they need positional arguments or looping — a plain `alias` can't do either). `git-fetch-all`/`git-cleanup-all` loop every repo of the shell's account profile (`~/projects` by default) via `_git_all_projects`, a private helper (leading `_`, not listed in `help`) shared by both.
 
 **Keep `help` in sync.** `help` (end of the Aliases block) prints a static list of every function/alias defined earlier in the file, plus a `{{ range .servers }}`-generated list of the direct-server SSH aliases. The server part regenerates itself automatically from `.chezmoidata/dotfiles.yaml`, but the static part does not — whenever a function or alias is added, removed, or renamed in `dot_zshrc.tmpl`, update `help`'s static list in the same change, or it silently drifts out of sync the same way README.md's alias list already had (see below).
 

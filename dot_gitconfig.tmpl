@@ -2,6 +2,7 @@
 # not ~/.gitconfig directly (chezmoi apply overwrites local edits here).
 #
 {{ template "validate-git-ssh-accounts.tmpl" . }}
+{{- template "validate-profiles.tmpl" . }}
 {{- $signCommits := and (hasKey .git "sign_commits") .git.sign_commits -}}
 {{- $defaultOwner := .git.default_ssh_owner }}
 {{- $windowsDir := (env "WINDIR" | default "C:/Windows" | replace "\\" "/") }}
@@ -14,9 +15,19 @@
 # canonical URL stored in each remote before Git applies URL rewrites.
 [include]
   path = {{ $gitHome }}/.config/git/identities/{{ $defaultOwner }}
+# In the folders of a profile with its own git_owner, that is the fallback instead.
+# A remote that matches one of the owners below still decides.
+{{- range $name, $profile := .profiles.list }}
+{{- if and (hasKey $profile "git_owner") (ne $.chezmoi.os "windows") }}
+
+[includeIf "gitdir/i:~/projects-{{ $name }}/"]
+  path = {{ $gitHome }}/.config/git/identities/{{ $profile.git_owner }}
+[includeIf "gitdir/i:~/.account-profiles/{{ $name }}/"]
+  path = {{ $gitHome }}/.config/git/identities/{{ $profile.git_owner }}
+{{- end }}
+{{- end }}
 {{- range $account := .git.ssh_accounts }}
 {{- $owner := $account.github_owner }}
-{{- if ne $owner $defaultOwner }}
 
 [includeIf "hasconfig:remote.*.url:git@github.com:{{ $owner }}/**"]
   path = {{ $gitHome }}/.config/git/identities/{{ $owner }}
@@ -29,15 +40,23 @@
 [includeIf "hasconfig:remote.*.url:ssh://git@github.com-{{ $owner }}/{{ $owner }}/**"]
   path = {{ $gitHome }}/.config/git/identities/{{ $owner }}
 {{- end }}
-{{- end }}
 {{- range $account := .git.ssh_accounts }}
 {{- $owner := $account.github_owner }}
 
 [url "git@github.com-{{ $owner }}:{{ $owner }}/"]
   insteadOf = git@github.com:{{ $owner }}/
+  insteadOf = https://github.com/{{ $owner }}/
+  pushInsteadOf = https://github.com/{{ $owner }}/
 [url "ssh://git@github.com-{{ $owner }}/{{ $owner }}/"]
   insteadOf = ssh://git@github.com/{{ $owner }}/
 {{- end }}
+
+# Nothing is pushed to GitHub over HTTPS, where the system keychain rather than the
+# repository's owner would pick the account. The owners above are never read over it
+# either. Reading other repositories over HTTPS stays: Homebrew, nvm, plugins and
+# public clones need it. For the owners above their own, longer rule wins.
+[url "git@github.com:"]
+  pushInsteadOf = https://github.com/
 {{- if $signCommits }}
 
 # Each generated owner profile selects its own public signing key. The

@@ -132,7 +132,8 @@ Chezmoi can't do these for you. Item numbers below refer to
 
 | Step | Action |
 |---|---|
-| AI tools | Sign in once in each desktop app, and separately for the CLIs on each of Windows, WSL and macOS: `claude auth login`, `codex login`, `opencode auth login`, and `agy` (item 33, "AI coding CLIs") |
+| AI tools | Sign in once in each desktop app, and separately for the CLIs on each of Windows, WSL and macOS: `claude auth login`, `codex login`, `opencode auth login`, and `agy login` (item 33, "AI coding CLIs"). Work accounts in the normal folders; for another [account profile](docs/account-profiles.md), again after `cd-projects <profile>` |
+| Account profiles | On a machine set up before they existed, or when adding one: follow [docs/account-profiles.md](docs/account-profiles.md) (item 34, "Account profiles") |
 | T3 Code | Open the desktop app once: that sets up its `t3` command. On Windows, pick your distro under Settings → Sharing & access to run agents inside WSL with the CLIs installed there (item 33) |
 | `op-login` API keys | Create 1Password items for Anthropic/OpenAI/Snyk (or whatever you add to `op-env-vars.txt`) (item 18, "Env vars from 1Password") |
 | Claude skills' secrets | Put skill API keys (Tempo, Atlassian) in the `AI Skills Access` vault, and the `Claude` service account's token in `GT Digital/Service Account Auth Token - Claude`. `op-login` exports it as `CLAUDE_OP_SERVICE_ACCOUNT_TOKEN` (item 18, "Claude's 1Password service account") |
@@ -143,7 +144,7 @@ Chezmoi can't do these for you. Item numbers below refer to
 
 | Command | Purpose |
 |---|---|
-| `dotfiles-env-status` | Read-only, non-interactive: report `op`/`aws` cache freshness and the selected SSH agent mode |
+| `dotfiles-env-status` | Read-only, non-interactive: report the account profile, `op`/`aws` cache freshness and the selected SSH agent mode |
 | `chezmoi diff` | Preview what `chezmoi apply` would change — renders every template, runs no scripts |
 | `chezmoi apply -v` | Apply for real, printing each script's output |
 | `chezmoi update` | `git pull` the source dir *then* `chezmoi apply` — use this, not plain `apply`, to pick up changes made/pushed since the source dir was last cloned |
@@ -152,23 +153,24 @@ Chezmoi can't do these for you. Item numbers below refer to
 | `update-python [--all]` | Refresh pyenv's list of releases, then install the newest patch of the default Python version (`--all`: every line in `pyenv-versions.txt`; exact lines like `3.14.7` stay put), upgrade pip in it, point `pyenv global` at it and upgrade the `pip-packages.txt` packages there |
 | `link-major-versions` | Refresh the `~/.local/share/dotfiles/versions/{node,python,java}/<major>` symlinks (e.g. `node/24` → newest installed 24.x). nvm/pyenv/SDKMAN make no such link themselves. Runs automatically on every `chezmoi apply` and in `update-all` |
 | `update-jrebel` | Update just the JRebel agent (WSL only), without the rest of `update-all` |
-| `op-login [--refresh]` | Export 1Password-backed env vars (`op-env-vars.txt`) into this shell; result is cached across shells for `credential_cache_hours`, `--refresh` re-queries |
+| `op-login [--refresh]` | Export the account profile's 1Password-backed env vars (`op-env-vars.txt`, or `op-env-vars-<profile>.txt`) into this shell; result is cached across shells for `credential_cache_hours`, `--refresh` re-queries |
 | `aws-login [--refresh] <profile>` | Export AWS credentials for `<profile>` (12h); also refreshes CodeArtifact + ECR auth. Cached across shells for `credential_cache_hours`; `--refresh` re-authorizes |
 | `aws-login-gravytrain` | Alias for `aws-login gravytrain` |
-| `login-all [--refresh]` | `op-login` + `aws-login gravytrain`; SSH uses 1Password directly by default |
+| `login-all [--refresh]` | `op-login` + `aws-login` for this shell's account profile (Gravytrain by default); SSH uses 1Password directly by default |
 | `aws-logout` | Clear AWS credentials from this shell and the login cache |
 | `ssh-login [--refresh]` | Opt this shell into a temporary local-agent cache for tools that require Linux OpenSSH; keys expire after `credential_cache_hours` |
 | `git-signing-key-refresh` | On macOS/WSL, verify configured signing fingerprints against the selected SSH agent, cache public keys and rebuild `allowed_signers` |
 | `ssh-logout` | Remove local-agent keys and return this shell to direct 1Password SSH |
 | `docker-update-images` | Re-pull the current tag of every locally present Docker image |
 | `docker-prune-all` | `docker system prune --volumes -f` |
-| `git-fetch-all` | `git fetch --all --tags --force --prune --prune-tags` in every repo under `~/projects` |
-| `git-cleanup-all` | `git gc --aggressive` in every repo under `~/projects` |
+| `git-fetch-all` | `git fetch --all --tags --force --prune --prune-tags` in every repo of this shell's account profile (`~/projects` by default) |
+| `git-cleanup-all` | `git gc --aggressive` in the same repos |
 | `gradle-refresh-dependencies` | Clean Gradle build with dependencies refreshed, skipping checkstyle/spotbugs tasks the project doesn't have |
 | `gradle-show-dependency-updates` | `./gradlew dependencyUpdates` |
 | `npm-recreate-package-lock` | Recreate `package-lock.json` and `node_modules` from scratch |
 | `delete-zone-identifiers` | WSL only: delete every `*:Zone.Identifier` file (left by Windows when copying files in) under the current directory |
-| `cd-projects` | `cd ~/projects` |
+| `cd-projects [profile]` | To the repositories of that [account profile](docs/account-profiles.md), or of this shell's: `~/projects`, `~/projects-<profile>` |
+
 | `cd-chezmoi` | `cd ~/.local/share/chezmoi` (the chezmoi source directory) |
 | `kgm-connect-to-jump-server <stage> <ip>` / `triton-connect-to-jump-server <stage> <ip>` | SSH tunnel to that system's jump box (needs `aws-login`; WSL-local tunnels also need `ssh-login`; set `DOTFILES_JUMP_USE_WINDOWS_SSH=1` for Windows-side DB clients) |
 | `bi-dev-copy-qe-all` / `qs-dev-copy-qe-all` | Run that system's catalina, properties, jars and web copies below in order, stopping at the first failure (on WSL, every `*-dev-copy-qe-*` needs `ssh-login` first) |
@@ -222,13 +224,15 @@ than the one you're already editing).
 | Desktop apps: a Homebrew `cask` (macOS) and/or a `winget` ID (Windows, from WSL and native mode) per app; leave either out to skip that platform. Use the standard winget ID or cask, never a Microsoft Store or Mac App Store one (the stores are expected to be locked down by Intune). Uninstall a store-installed copy first, or a second copy appears | `desktop_apps` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
 | The WSL distribution native Windows mode installs | `windows.wsl_distro` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
 | Docker images to pull | [`dot_config/dotfiles/docker-images.txt`](dot_config/dotfiles/docker-images.txt) |
-| Repos to clone into `~/projects` | [`dot_config/dotfiles/git-repos.txt`](dot_config/dotfiles/git-repos.txt) |
+| Account profiles: which accounts each project folder uses | `profiles` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml); see [docs/account-profiles.md](docs/account-profiles.md) |
+| Repos to clone into `~/projects` | [`dot_config/dotfiles/git-repos.txt`](dot_config/dotfiles/git-repos.txt); for another account profile `git-repos-<profile>.txt`, into `~/projects-<profile>` |
 | Beanstalk → GitHub migration pairs | [`dot_config/dotfiles/beanstalk-github-migrations.txt`](dot_config/dotfiles/beanstalk-github-migrations.txt) |
-| 1Password-sourced env vars | [`dot_config/dotfiles/op-env-vars.txt`](dot_config/dotfiles/op-env-vars.txt) |
+| 1Password-sourced env vars | [`dot_config/dotfiles/op-env-vars.txt`](dot_config/dotfiles/op-env-vars.txt); for another account profile `op-env-vars-<profile>.txt` |
 | SSH keys for the optional `ssh-login` fallback | [`dot_config/dotfiles/ssh-keys.txt`](dot_config/dotfiles/ssh-keys.txt) |
 | How long `op-login`/`aws-login` results and `ssh-login` keys are kept | `credential_cache_hours` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml), then `chezmoi apply` (one-off: `export DOTFILES_CACHE_TTL=<seconds>` before the shell starts) |
 | Shell aliases/functions (interactive only) | [`dot_zshrc.tmpl`](dot_zshrc.tmpl) — keep `help`'s static list in sync (see [CLAUDE.md](CLAUDE.md)) |
 | `PATH`, tool env vars, anything a script/agent/cron job needs (every shell, interactive or not) | [`dot_config/dotfiles/env.sh.tmpl`](dot_config/dotfiles/env.sh.tmpl) — POSIX sh, silent and fast; never only `dot_zshrc.tmpl` (see [CLAUDE.md](CLAUDE.md)) |
+| Terminal prompt | [`dot_config/starship.toml`](dot_config/starship.toml) |
 | Git config | [`dot_gitconfig.tmpl`](dot_gitconfig.tmpl) |
 | SSH config | [`private_dot_ssh/config.tmpl`](private_dot_ssh/config.tmpl) |
 | AWS config file (`~/.aws/config`) | [`dot_aws/config.tmpl`](dot_aws/config.tmpl) |
@@ -255,8 +259,11 @@ entry maps a GitHub owner to its Git author name/email, authentication
 fingerprint, and optionally a separate signing fingerprint.
 `git.default_ssh_owner` selects the fallback
 profile and must name an entry. Git keeps canonical SSH remotes unchanged but
-rewrites their transport to a `github.com-<owner>` alias; HTTPS is not
-rewritten, but its remote URL still selects the matching identity. Owner
+rewrites their transport to a `github.com-<owner>` alias. The configured
+owners' `https://github.com/` URLs become SSH too, and nothing is pushed to
+GitHub over HTTPS, where the system keychain rather than the owner would pick
+the account. Reading other repositories over HTTPS still works, because
+Homebrew, nvm and public clones need it. Owner
 matching is case-sensitive and must match clone URL spelling; duplicate
 owners are rejected case-insensitively.
 
@@ -283,7 +290,9 @@ with multiple configured-owner remotes activate multiple rules; the later
 matching non-default owner in the YAML list wins. A matching non-default
 owner takes precedence over the default. Repository-local `user.name`,
 `user.email`, or `user.signingkey` settings override the generated profile.
-Without a matching remote, Git uses the `default_ssh_owner` profile.
+Without a matching remote, Git uses the `default_ssh_owner` profile, or in
+`~/projects-<profile>` that [account profile](docs/account-profiles.md)'s
+`git_owner`.
 
 On macOS and WSL, `git-signing-key-refresh` reads the agent's public-key list,
 verifies each configured signing fingerprint, and writes only public keys to
@@ -1132,6 +1141,7 @@ error messages you might hit.
 Run `bash tests/test-git-routing.sh`, `bash tests/test-wsl-ssh.sh`,
 `bash tests/test-wsl-exe-wrappers.sh`,
 `bash tests/test-clean-shells.sh`, `bash tests/test-ai-clis.sh`,
+`bash tests/test-account-profiles.sh` (macOS only, about a minute),
 `bash tests/test-windows-git.sh`, and
 `bash tests/test-windows-tools.sh` (native Windows install scripts, run with
 `-DryRun` so nothing is installed) with
@@ -1206,10 +1216,12 @@ source dir directly instead.
 ## Repo layout
 
 ```
-Documentation (repo-only: README.md, CLAUDE.md, AGENTS.md, docs/ and tests/ are
-kept out of $HOME by .chezmoiignore)
+Documentation (repo-only: README.md, CLAUDE.md, AGENTS.md, docs/, scripts/ and tests/
+are kept out of $HOME by .chezmoiignore)
+  docs/account-profiles.md                account profiles: settings, sign-ins, moving a machine
   docs/setup-sequence.md                 ordered setup rationale and details
   docs/windows-git-testing.md             native Windows Git setup and test guide
+  scripts/move-project-folders.sh         one-off, by hand: name a project folder after its profile
 
 Shared config / data
   .chezmoidata/dotfiles.yaml              shared data/config (see "How to customize")
@@ -1218,6 +1230,10 @@ Shared config / data
   .chezmoitemplates/sudo-timeout-backstop.sh.tmpl shared sudo-cleanup-backstop snippet
   .chezmoitemplates/jrebel-install.sh.tmpl shared JRebel agent download/extract snippet
   .chezmoitemplates/git-signing-key.sh.tmpl shared git signing public-key fetch snippet
+  .chezmoitemplates/validate-profiles.tmpl stops the apply on a mistake in `profiles`
+  .chezmoitemplates/profile-manifests.tmpl every profile's copy of a manifest, for hashing
+  .chezmoitemplates/profile-folders.sh.tmpl makes and checks the profiles' project folders
+  .chezmoitemplates/real-program.sh.tmpl  lets a wrapper find its profile and the program it wraps
   .chezmoitemplates/windows-provision.ps1.tmpl shared helpers for the native Windows install scripts
 
 Package manifests (editable, additive-only — see "How to customize")
@@ -1228,9 +1244,9 @@ Package manifests (editable, additive-only — see "How to customize")
   dot_config/dotfiles/pyenv-versions.txt
   dot_config/dotfiles/pip-packages.txt
   dot_config/dotfiles/docker-images.txt
-  dot_config/dotfiles/git-repos.txt
+  dot_config/dotfiles/git-repos.txt       (git-repos-<profile>.txt: another account profile's)
   dot_config/dotfiles/beanstalk-github-migrations.txt
-  dot_config/dotfiles/op-env-vars.txt
+  dot_config/dotfiles/op-env-vars.txt     (op-env-vars-<profile>.txt: another account profile's)
   dot_config/dotfiles/ssh-keys.txt
 
 Shell/profile templates -> target files
@@ -1240,11 +1256,13 @@ Shell/profile templates -> target files
   dot_bash_env / dot_bash_profile       -> ~/.bash_env (non-interactive bash via BASH_ENV) / ~/.bash_profile (login bash)
   dot_zprofile                          -> ~/.zprofile (macOS only; re-applies env.sh after path_helper)
   dot_local/bin/executable_op.tmpl, _aws-vault.tmpl, _dotfiles-env-status.tmpl -> ~/.local/bin/ (op/aws-vault wrap the Windows .exe, WSL only)
+  dot_local/bin/executable_gh.tmpl, _opencode.tmpl -> ~/.local/bin/ (run the real one with the account profile's sign-ins)
   dot_gitconfig.tmpl                    -> ~/.gitconfig
   dot_config/git/windows-refresh.ps1.tmpl -> ~/.config/git/windows-refresh.ps1 (native Windows mode)
   dot_config/dotfiles/update-all.ps1.tmpl -> ~/.config/dotfiles/update-all.ps1 (native Windows update-all)
   dot_local/bin/update-all.cmd          -> ~/.local/bin/update-all.cmd (native Windows; launches update-all.ps1)
   dot_local/bin/codex.cmd               -> ~/.local/bin/codex.cmd (native Windows; runs winget's Codex CLI)
+  dot_config/starship.toml              -> ~/.config/starship.toml (prompt: the account profile, then starship's default)
   dot_aws/config.tmpl                   -> ~/.aws/config
   private_dot_ssh/config.tmpl           -> ~/.ssh/config (dir mode 0700)
 
@@ -1294,6 +1312,7 @@ Install scripts, in execution order (see docs/setup-sequence.md)
   run_once_0033-install-t3-code-linux.sh.tmpl           (Linux only: T3 Code's `t3` command)
   run_once_after_0034-remove-npm-ai-clis.sh.tmpl        (one-time: npm copies of claude/codex, once brew's run)
   run_once_after_0035-windows-remove-npm-ai-clis.ps1.tmpl (Windows only: the same, once winget's run)
+  run_after_0036-account-profiles.sh.tmpl               (every apply: account profiles' folders, outdated saved logins)
 ```
 
 ## WSL2 disk space management (Windows side, manual)

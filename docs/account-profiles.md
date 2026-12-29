@@ -1,0 +1,229 @@
+# Account profiles
+
+Gravytrain's accounts are the default everywhere this repo is used. Any number of
+other profiles (`personal`, a client) exist beside it on the same OS user, each with
+its own AI, GitHub, 1Password and AWS logins, project folder and clone list. The folder you work in
+selects the profile, so mix-ups are prevented without thinking about it.
+
+It prevents accidents; it is not a wall against a hostile process of the same user.
+Native Windows (PowerShell) has no switching: it is Gravytrain only.
+
+## The list
+
+`profiles` in [`.chezmoidata/dotfiles.yaml`](../.chezmoidata/dotfiles.yaml):
+
+```yaml
+profiles:
+  default: gravytrain
+  list:
+    gravytrain:
+      aws_profile: gravytrain
+    personal:
+      git_owner: nemiseph
+    # acme: {}      a client: one line, `chezmoi apply`, sign in
+```
+
+| | Default profile (`gravytrain`) | Every other profile `<name>` |
+|---|---|---|
+| Used in | every folder not in the next column | `~/projects-<name>`, `~/.account-profiles/<name>` |
+| Claude, Codex, Antigravity, OpenCode, `gh` | the tools' normal folders | `~/.account-profiles/<name>/...` |
+| Repositories | `~/projects`, a link to `~/projects-gravytrain` | `~/projects-<name>` |
+| Clone list | `git-repos.txt` | `git-repos-<name>.txt` |
+| 1Password variables (`op-login`) | `op-env-vars.txt` | `op-env-vars-<name>.txt` |
+| Saved logins in `~/.cache` | `op-env-cache-gravytrain.<stamp>`, `aws-login-cache-...` | the same with `<name>.<stamp>` |
+
+Settings of a profile, all optional:
+
+| Setting | Meaning |
+|---|---|
+| `aws_profile` | The aws-vault profile that `login-all` signs in to. Refused in every other profile |
+| `git_owner` | Git identity in its folder when no remote belongs to a configured owner; one of `git.ssh_accounts` |
+| `op_account_id`, `op_vault_id` | Its own 1Password account, both or neither. Without them it uses the one in `1password` |
+
+A mistake in the list stops `chezmoi apply`.
+
+Two profiles never share a saved login. The stamp in its file name is a fingerprint of
+the profile's accounts: its `op-env-vars` list, its 1Password account, the CodeArtifact
+settings and which profile owns which AWS login. When one of those changes, the old
+login isn't found any more, the apply deletes it, and that profile needs `login-all`
+once. A new `git_owner`, another profile's list, or any other update of
+the dotfiles changes nothing.
+
+## How a shell chooses
+
+In this order:
+
+1. **The shell it was started from.** An agent's shells keep its account wherever they
+   `cd`. A terminal (interactive, on a tty) skips this and starts afresh.
+1. **The folder**, otherwise the default. An open zsh terminal switches when a `cd`
+   crosses over, and says so. Interactive bash doesn't.
+
+When the profile differs from the one whose variables were inherited
+(`DOTFILES_PROFILE_APPLIED`), or its accounts have changed since, everything of the old
+one is dropped first: folders, tokens, AWS keys, every `*_API_KEY`, and what direnv
+loaded. When they are equal nothing is dropped, so `GITHUB_TOKEN=... ./release.sh`
+works inside any profile. A saved login still wins over an inherited value of the same
+name (`GH_TOKEN`), so programs that run for days get renewed logins in their shells.
+
+The default profile is only passed on by terminals, because desktop apps copy a login
+shell's variables when they start; their shells then go by folder.
+`DOTFILES_PROFILE_APPLIED` is always passed on, so that an app started before a change
+of accounts can't hand old logins to new shells.
+
+`gh` and `opencode` are small wrappers in `~/.local/bin`, so agents and scripts get the
+right account too:
+
+- `opencode` gets a private server in other profiles; otherwise it would join the
+  shared one, with that one's sign-ins.
+- `gh` refuses, in every profile, until there is a sign-in or token for its host
+  (`GH_HOST`, normally github.com). Without one the real `gh` takes the last token in
+  the system keychain, whoever's it is. Other profiles keep their token in their own
+  folder, readable only by you, like the saved logins. Git and `gh` extensions go
+  through the wrapper too.
+- `aws` falls back to the `[default]` keys in `~/.aws/credentials` only in Gravytrain.
+  Elsewhere it finds nothing without a login.
+
+The prompt starts with the profile (`👤 gravytrain ~/projects ...`), and
+`dotfiles-env-status` shows it with its logins.
+
+## API keys or sign-in links?
+
+Sign in for the AI subscriptions, and use 1Password for the rest. API keys don't use
+the Claude or ChatGPT subscription: they are billed per use, and an `ANTHROPIC_API_KEY`
+in the environment even takes over from the subscription. Signing in is once per
+profile and machine, not daily.
+
+| Account | Per profile | Key or token in 1Password instead? |
+|---|---|---|
+| Claude | `claude auth login` | Possible: `claude setup-token` makes a one-year token for the subscription, for `CLAUDE_CODE_OAUTH_TOKEN`. No Remote Control or claude.ai connectors with it |
+| Codex | `codex login` (`--device-auth` without a browser) | An API key, at API prices and without some features |
+| Antigravity | `agy login` (`--no-browser` prints the link) | None found |
+| GitHub `gh` | `gh auth login --git-protocol ssh --skip-ssh-key` | Yes, `GH_TOKEN`: what Gravytrain uses |
+| OpenCode's providers | `opencode auth login` | Yes, e.g. `OPENROUTER_API_KEY` |
+| Atlassian, Tempo, Snyk, licences | - | Yes |
+| AWS | `aws-login`, through aws-vault | In 1Password already |
+| Git over SSH | nothing | In 1Password already, chosen by the repository's owner |
+
+Don't sign the same GitHub user in with `gh` in two profiles: each sign-in clears that
+user's entry in the keychain. Give the second profile a `GH_TOKEN` instead.
+
+### Adding a key to a profile
+
+1. In 1Password, use one vault per profile, for example `Personal Dev`. Create an item
+   of type "API Credential", with the secret in `credential`.
+2. Only if the profile's items are in another 1Password account, or it has AWS logins
+   that belong in its own vault: set its `op_account_id` and `op_vault_id` first
+   (`op account list`, `op vault list --account ...`).
+3. Add `NAME op://<vault>/<item>/credential` to `op-env-vars-<profile>.txt`
+   (`op-env-vars.txt` for Gravytrain).
+4. `chezmoi apply`, open a new terminal, `cd-projects <profile>`, `login-all`. Only that
+   profile's shells get it.
+5. Restart the programs that should see it: the T3 Code app and IDEs for Gravytrain.
+
+### A client with its own AWS account
+
+macOS only: on WSL `aws-vault add` always uses the vault in the Windows variables, which
+is Gravytrain's.
+
+1. Add `aws_profile`, `op_account_id` and `op_vault_id` to its entry. Without the last
+   two, aws-vault stores the key in Gravytrain's vault.
+2. `chezmoi apply`, open a new terminal, `cd-projects <profile>`, `aws-vault add
+   <aws_profile>`, `login-all`.
+3. `aws sts get-caller-identity` must name the client's account.
+4. Run `login-all` once in the other profiles too: a change of who owns which AWS login
+   retires all saved ones.
+
+## Moving an existing machine to profiles
+
+A new machine needs none of this: the first apply makes the folders and the link.
+
+`~/projects` can't link to a folder inside itself, so the profiles' folders are its
+siblings. An apply never moves anything: a real `~/projects` stays in use, and it prints
+how to change that. On a Mac whose normal folders hold **personal** AI sign-ins, the
+order matters:
+
+1. Quit T3 Code, IDEs and agents, and `cd ~` in a terminal. Get the new version without
+   applying it: `chezmoi git pull`.
+2. Move the folders. [`scripts/move-project-folders.sh`](../scripts/move-project-folders.sh)
+   leaves a link at each old path, which Git worktrees need, and takes Claude Code's
+   history and memory along, because Claude files those by a folder's real path and
+   doesn't follow the link. Without `--go` it only shows what it would do:
+   ```bash
+   cd ~
+   move=~/.local/share/chezmoi/scripts/move-project-folders.sh
+   "$move" ~/projects gravytrain        # then again with --go
+   "$move" ~/personal personal          # then again with --go
+   ```
+   History of a personal folder is copied to the Personal profile and also stays with
+   the normal one, so that existing T3 Code threads continue. Claude asks once more
+   whether you trust each folder. `codex resume` needs `--all` to list older sessions.
+3. `chezmoi apply`, and overwrite the shell files it asks about. If it stops with an
+   error, solve that before any login. Close all terminals, open a new one, `login-all`.
+4. Gravytrain, in `~`:
+   - `env -u GH_TOKEN gh auth status`, and `env -u GH_TOKEN gh auth logout --user <name>`
+     for every personal account it lists: one left in the keychain would be used again.
+     Then `env -u GH_TOKEN gh auth login --git-protocol ssh --skip-ssh-key` with the
+     work account, for whenever the `GH_TOKEN` from 1Password has expired.
+   - Sign out and in with the work account: `claude auth logout`, `claude auth login`;
+     `codex logout`, `codex login`; `agy logout`, `agy login`. Read the account name in
+     the browser before approving.
+   - `opencode auth list`, `opencode auth logout` for every personal account in it, then
+     `opencode auth login`. Then `opencode service stop` once, so that no server with
+     the old variables is left.
+   - The Claude and ChatGPT desktop apps.
+   - `env -u GH_TOKEN gh api user --jq .login` must name the work user.
+5. Personal, after `cd-projects personal`: `gh auth login --git-protocol ssh
+   --skip-ssh-key`, `claude auth login`, `codex login`, `agy login`, `opencode auth
+   login`, and `login-all` if it has 1Password variables. Back in `~`, the last check of
+   step 4 must still name the work user.
+6. In one terminal: `cd-projects personal`, then `cd-projects gravytrain`. In each, check
+   `dotfiles-env-status`, `gh api user --jq .login`, `claude auth status`, `codex login
+   status` and `agy login --status`.
+7. Only now start T3 Code and the IDEs. T3's providers must show the work accounts.
+
+On WSL do the same; on native Windows only sign in with the work accounts.
+
+After a change to the list, open new terminals and restart running agents. To remove or
+rename a profile: sign out in it; close its terminals and agents; remove it from the list and apply. Its
+folders stay, and count as Gravytrain's from then on.
+
+### Undoing it
+
+Quit T3 Code, IDEs and agents, revert the change, apply, open a new terminal and run
+`login-all`. chezmoi leaves these behind, so delete them: `~/.local/bin/gh`,
+`~/.local/bin/opencode`, the `op-env-vars-<name>.txt` and
+`git-repos-<name>.txt` in `~/.config/dotfiles`, and the saved logins that this lists:
+
+```bash
+find ~/.cache -maxdepth 1 -type f | grep -E '/(op-env-cache|aws-login-cache|codeartifact-token)-.*\.[0-9a-f]{8}$'
+```
+
+The links and folders keep working and can stay. To put one back:
+`rm ~/projects && mv ~/projects-gravytrain ~/projects` (`rm` only removes the link), and
+rename its history folders in `~/.claude/projects` back.
+
+## Limits
+
+- An agent that goes looking can read other profiles' folders and saved logins, ask
+  1Password for another account and use every SSH key.
+- The Claude and ChatGPT desktop apps have one account: Gravytrain's.
+- Claude's and Codex's settings, history, MCP servers and plugins are per profile; copy
+  the ones you want. OpenCode's settings, npm's `~/.npmrc` and Docker's sign-ins are
+  shared.
+- An IDE has one set of logins, normally Gravytrain's. In a personal project its
+  terminal, `gh`, Git identity and SSH key are personal, but run configurations and Git
+  hooks get Gravytrain's variables (`GH_TOKEN`, AWS). Run those from a terminal if that
+  matters.
+- `open` typed in zsh starts an app without the terminal's accounts. From an agent, a
+  script or bash it doesn't.
+- An expired login stays in programs that already had it until they restart.
+- Reading another owner's repository over HTTPS uses the system keychain, whatever the
+  profile. Pushing to GitHub doesn't, unless a remote was given its own HTTPS push URL
+  (item 23 in [setup-sequence.md](setup-sequence.md)).
+- On WSL `aws-vault.exe` reads its vault from Windows variables, so a profile's own
+  `op_vault_id` has no effect there.
+- An AWS profile named nowhere in `.chezmoidata/dotfiles.yaml` can be used from any
+  profile; its login is saved for that profile only.
+- T3 Code has one set of accounts too. An agent it starts in a personal project keeps the
+  Gravytrain AI account, while its shells use the personal `gh`.
+- A tmux session belongs to the terminal that started it.

@@ -1,0 +1,22 @@
+#!/bin/sh
+# Managed by chezmoi — edit dot_local/bin/executable_opencode.tmpl in the dotfiles
+# source repo, not this file directly.
+#
+# OpenCode has one background server per OS user, and every client uses the sign-in
+# of whoever started it. That server belongs to the default account profile, for which
+# this only starts the real program. Any other profile gets a private server, and its
+# own database (OPENCODE_DB, set by env.sh), which holds its sign-ins and sessions.
+# A real executable, so agents and scripts get it too.
+{{ template "real-program.sh.tmpl" (dict "root" . "name" "opencode") }}
+if [ "$DOTFILES_PROFILE" != "{{ .profiles.default }}" ]; then
+  case "${1:-} ${2:-}" in
+  "service "*|"pair "*|"upgrade "*|"update "*|"uninstall "*|"plugin add"|"plugin remove"|"debug heap-dump")
+    echo "opencode: '$1' manages the installation and server of the '{{ .profiles.default }}' profile, and this is a '$DOTFILES_PROFILE' shell. Run it in a terminal outside this profile's folder." >&2
+    exit 1 ;;
+  # These refuse --standalone but leave the shared server alone. Add one only after
+  # checking that: anything unknown gets the flag, so at worst it stops with an error.
+  "serve "*|"acp "*|"mcp add"|"debug paths"|"mcp "|"plugin "|"debug "|"--version "*|"-v "*|*" --help"|*" -h") ;;
+  *) set -- --standalone "$@" ;;
+  esac
+fi
+exec "$real" "$@"

@@ -1,14 +1,17 @@
 #!/bin/bash
-{{ $manifest := print (include "dot_config/dotfiles/git-repos.txt") (include "dot_config/dotfiles/beanstalk-github-migrations.txt") }}
+{{ $manifest := print (includeTemplate "profile-manifests.tmpl" (dict "root" . "name" "git-repos")) (include "dot_config/dotfiles/beanstalk-github-migrations.txt") }}
 # hash: {{ $manifest | sha256sum }}
 # Re-runs when git-repos.txt OR beanstalk-github-migrations.txt changes — a
 # newly-added migration pair needs re-evaluating even if git-repos.txt
 # itself didn't change. Each git-repos.txt line is a full SSH clone URL
 # (e.g. git@github.com:<org>/<repo>.git) rather than just GitHub's
 # `<org>/<repo>` shorthand, so this supports any host — GitLab, Bitbucket, a
-# self-hosted server — on the same list, not just GitHub. Clones land in
-# ~/projects/<repo>, one directory per repo, named from the URL's last path
-# segment with any `.git` suffix stripped.
+# self-hosted server — on the same list, not just GitHub. Every account
+# profile (.chezmoidata/dotfiles.yaml) has its own list and its own folder:
+#   git-repos.txt            the default profile's, into ~/projects
+#   git-repos-<profile>.txt  another profile's, into ~/projects-<profile>
+# One directory per repo, named from the URL's last path segment with any
+# `.git` suffix stripped.
 #
 # Clones over SSH, not `gh repo clone` — this deliberately doesn't depend on
 # the `gh` CLI being authenticated at all (and wouldn't even apply to a
@@ -81,14 +84,36 @@ git_rewrites+=(-c "url.git@github.com-{{ $owner }}:{{ $owner }}/.insteadOf=git@g
 git_rewrites+=(-c "url.ssh://git@github.com-{{ $owner }}/{{ $owner }}/.insteadOf=ssh://git@github.com/{{ $owner }}/")
 {{- end }}
 
+{{ template "profile-folders.sh.tmpl" . }}
+
+# The default profile's folder is ~/projects-{{ .profiles.default }}, like the others', with
+# ~/projects as a link to it, so that everything using the old name still works. A
+# ~/projects that is a real folder stays one: moving it is up to you.
 PROJECTS_DIR="$HOME/projects"
-mkdir -p "$PROJECTS_DIR"
+named_dir="$HOME/projects-{{ .profiles.default }}"
+if [ -L "$PROJECTS_DIR" ] && [ ! "$PROJECTS_DIR" -ef "$named_dir" ]; then
+  echo "~/projects links to $(readlink "$PROJECTS_DIR"), not to ~/projects-{{ .profiles.default }}. Correct the link, or" >&2
+  echo "if that is the right folder, make ~/projects-{{ .profiles.default }} a link to it too." >&2
+  exit 1
+elif [ ! -e "$PROJECTS_DIR" ]; then
+  mkdir -p "$named_dir"
+  ln -s "projects-{{ .profiles.default }}" "$PROJECTS_DIR"
+elif [ ! -e "$named_dir" ]; then
+  echo "~/projects is still a real folder, which works. To give it its profile's name:"
+  echo "  mv ~/projects ~/projects-{{ .profiles.default }} && ln -s projects-{{ .profiles.default }} ~/projects"
+elif [ ! "$PROJECTS_DIR" -ef "$named_dir" ]; then
+  echo "~/projects and ~/projects-{{ .profiles.default }} are two different folders. Merge them, then make" >&2
+  echo "~/projects a link: ln -s projects-{{ .profiles.default }} ~/projects" >&2
+  exit 1
+fi
 
 failures=0
+clone_list() { # <manifest> <folder>
+[ -f "$1" ] || return 0
 while read -r url; do
   case "$url" in ''|'#'*) continue ;; esac
   repo="$(basename "$url" .git)"
-  dest="$PROJECTS_DIR/$repo"
+  dest="$2/$repo"
   if [ -d "$dest" ]; then
     echo "Skipping $url — already cloned at $dest"
     continue
@@ -104,7 +129,12 @@ while read -r url; do
     echo "Failed to clone $url — skipping" >&2
     failures=$((failures + 1))
   fi
-done < "$HOME/.config/dotfiles/git-repos.txt"
+done < "$1"
+}
+clone_list "$HOME/.config/dotfiles/git-repos.txt" "$PROJECTS_DIR"
+{{- range $name, $_ := .profiles.list }}{{ if and (ne $name $.profiles.default) (stat (joinPath $.chezmoi.sourceDir "dot_config/dotfiles" (printf "git-repos-%s.txt" $name))) }}
+clone_list "$HOME/.config/dotfiles/git-repos-{{ $name }}.txt" "$HOME/projects-{{ $name }}"
+{{- end }}{{ end }}
 
 # Beanstalk -> GitHub migrations — for each repo mid-migration, once it's
 # cloned (from beanstalk, above), rename its main/master branch to

@@ -1,0 +1,11 @@
+{{- /* The text of a manifest of every profile: <name>.txt (default profile) and each
+     <name>-<profile>.txt that exists, under a comment with its name.
+     {{ includeTemplate "profile-manifests.tmpl" (dict "root" . "name" "git-repos") }} */ -}}
+{{- $dir := joinPath .root.chezmoi.sourceDir "dot_config/dotfiles" -}}
+{{- include (printf "dot_config/dotfiles/%s.txt" .name) }}
+{{ range $profile, $_ := .root.profiles.list -}}
+{{- $file := printf "%s-%s.txt" $.name $profile -}}
+{{- if stat (joinPath $dir $file) }}# {{ $file }}
+{{ include (printf "dot_config/dotfiles/%s" $file) }}
+{{ end -}}
+{{- end -}}

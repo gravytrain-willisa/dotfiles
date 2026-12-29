@@ -207,10 +207,9 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
    rather than left to silently lose a "last one wins" race with starship)
    and initializes starship immediately after oh-my-zsh loads — starship has
    to go second, since `oh-my-zsh.sh` unconditionally sets `$PROMPT` itself
-   on load and would otherwise clobber it. No custom `starship.toml` yet —
-   it currently runs on starship's own default prompt/config, which is
-   already consistent across both platforms; only worth adding once there's
-   an actual desired customization to pin down, not preemptively.
+   on load and would otherwise clobber it. [`dot_config/starship.toml`](../dot_config/starship.toml)
+   is starship's own default prompt with one addition: the shell's account
+   profile (item 34) in front, so that you see which accounts a terminal uses.
 
    **Windows Terminal's default profile** is a separate, manual, Windows-side
    step this repo doesn't manage: Settings → Startup → Default profile → your
@@ -773,8 +772,9 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       ```
       For every domain listed under the matched profile it gets a
       CodeArtifact authorization token, caches it to
-      `~/.cache/codeartifact-token-<profile>-<domain>` (`chmod 600`, one
-      cache file per profile+domain pair so tokens for different
+      `~/.cache/codeartifact-token-<profile>-<domain>-<stamp>` (`chmod 600`, one
+      cache file per profile+domain pair, and per account profile through the
+      stamp of item 34, so tokens for different
       profiles/domains don't clobber each other) and skips the API call on
       later logins within the token's 12h life. It exports the token as
       `env` if set, otherwise as `CODEARTIFACT_AUTH_TOKEN` — give every
@@ -936,10 +936,11 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
 
     **Cached across shells.** Every new terminal tab is a new shell, and a
     1Password prompt per tab gets old fast. So a fully successful `op-login`
-    writes the `export` lines it just ran to `~/.cache/op-env-cache`
+    writes the `export` lines it just ran to `~/.cache/op-env-cache-<stamp>`
     (mode `0600`), and `aws-login` (item 17) writes the credentials it
     exported, plus `AWS_ACCOUNT_ID` and the profile name, to
-    `~/.cache/aws-login-cache`. Every new shell re-loads whichever cache is
+    `~/.cache/aws-login-cache-<stamp>`; the stamp names the account profile
+    (item 34). Every new shell re-loads whichever cache is
     younger than `DOTFILES_CACHE_TTL` (from `credential_cache_hours` in
     `.chezmoidata/dotfiles.yaml`, default 4h; a `DOTFILES_CACHE_TTL` already
     in the environment wins, and it should stay <= 12h, the lifetime of the
@@ -952,7 +953,7 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     cached, so the next run retries whatever failed. The values are
     plaintext on disk for the window, but they're already plaintext in
     `env`. CodeArtifact tokens already had their own 12h file cache
-    (`~/.cache/codeartifact-token-<profile>-<domain>`); new shells now also
+    (`~/.cache/codeartifact-token-<profile>-<domain>-<stamp>`); new shells now also
     export those straight into their env vars at startup, so npm works
     without an `aws-login`.
 
@@ -1079,7 +1080,8 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       disk space from stopped containers/dangling images/unused volumes.
     - `aws-login-gravytrain` — plain alias for `aws-login gravytrain` (item 17),
       the profile used day to day.
-    - `login-all [--refresh]` — runs `op-login` and `aws-login gravytrain`;
+    - `login-all [--refresh]` — runs `op-login` and `aws-login` for the shell's
+      account profile (item 34; Gravytrain by default);
       SSH uses 1Password directly unless `ssh-login` is explicitly run.
       Both commands keep their own caches, and one failure doesn't skip the
       other. A cold start may prompt per process.
@@ -1101,11 +1103,12 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       itself seems to be the source of a dependency problem.
     - `git-fetch-all`/`git-cleanup-all` — run `git fetch --all --tags
       --force --prune --prune-tags`/`git gc --aggressive` respectively in
-      every repo directly under `~/projects` (where item 24's clone script
+      every repo directly under `~/projects`, or `~/projects-<profile>` in
+      another account profile (where item 24's clone script
       puts them, one directory per repo, no nesting). Best-effort, not
       all-or-nothing — each repo runs in its own subshell, so a failure in
       one doesn't abort the rest or leave the calling shell's `cwd` changed.
-      An empty or missing `~/projects` is a silent no-op rather than an
+      An empty or missing folder is a silent no-op rather than an
       error.
     - `delete-zone-identifiers` — WSL only (rendered only when the kernel
       release contains `microsoft`). Windows leaves a
@@ -1282,13 +1285,27 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     profile. `includeIf "hasconfig:remote.*.url:..."` rules select a profile
     from canonical `git@github.com:owner/`,
     `ssh://git@github.com/owner/`, or `https://github.com/owner/` remote URLs;
-    SSH transport rewrites do not alter the stored URL. If several configured
+    transport rewrites do not alter the stored URL. In the folder of an
+    account profile with a `git_owner` (item 34), that owner's identity is the
+    fallback instead of the default one. If several configured
     owners appear among a repository's remotes, all matching includes apply;
     the later matching non-default owner in the YAML list wins, regardless of
     whether the default owner's remote also matches. Repository-local
     `user.name`, `user.email`, or `user.signingkey` settings take precedence.
     Owner spelling is case-sensitive, duplicate owners are rejected
     case-insensitively, and unlisted owners use the default profile.
+
+    **No HTTPS where an account matters.** Over HTTPS the system keychain
+    picks the GitHub account, not the repository's owner. So the configured
+    owners' `https://github.com/` URLs are rewritten to SSH, and a general
+    `pushInsteadOf` sends every other push to GitHub over SSH as well. Reading
+    other repositories over HTTPS is deliberately left alone rather than
+    blocked (`protocol.https.allow = never` would do that): Homebrew's taps,
+    nvm, editor and agent plugins, and public clones all use it. A URL with a
+    token in it (`https://x-access-token:...@github.com/`) isn't matched
+    either. Nor is a separate push URL that someone set to HTTPS
+    (`git remote set-url --push`), because Git only applies `pushInsteadOf` to
+    remotes without one; those of the configured owners do become SSH.
 
     `git.sign_commits: true` enables SSH signing for every commit. Each
     generated profile points `user.signingkey` to a public key named from its
@@ -1369,7 +1386,9 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     GitHub's `<org>/<repo>` shorthand, so this supports any host (GitLab,
     Bitbucket, self-hosted) on the same list, not only GitHub;
     [`run_onchange_0018-clone-git-repos.sh.tmpl`](../run_onchange_0018-clone-git-repos.sh.tmpl)
-    clones each one into its own directory under `~/projects/`, named from
+    clones each one into its own directory under `~/projects/` (every other
+    account profile's `git-repos-<profile>.txt` into `~/projects-<profile>/`,
+    item 34), named from
     the URL's last path segment with any `.git` suffix stripped, e.g.
     `~/projects/gt-front-end-utils`. Same manifest pattern as the other
     `run_onchange_*` steps — add a line, `chezmoi apply`, only the new repo
@@ -1884,7 +1903,7 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     bash) and, on macOS, [`dot_zprofile`](../dot_zprofile) (undoes
     `path_helper`'s `PATH` reordering). It also *reads* the three login
     caches (`op-env-cache`, `aws-login-cache`, per-domain CodeArtifact
-    tokens) — never writes them; the login commands that can need a
+    tokens) of the shell's account profile (item 34) — never writes them; the login commands that can need a
     1Password prompt stay in `dot_zshrc.tmpl`. Expired caches are deleted
     and not loaded: `dotfiles-env-status` (in `~/.local/bin`) reports which
     are stale and tells the caller to ask the human to run `login-all`.
@@ -1999,7 +2018,48 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       next apply retries. This is the one exception to "additive only"
       below. An npm copy of OpenCode was never installed by this repo, so
       `0034` only prints the command to remove it.
-    - **Sign-in** is manual, per tool and per environment.
+    - **Sign-in** is manual, per tool and per environment, and per account
+      profile (item 34).
+
+34. **Account profiles** — `profiles` in
+    [`.chezmoidata/dotfiles.yaml`](../.chezmoidata/dotfiles.yaml): Gravytrain's
+    accounts by default, and other sets of accounts (personal, a client)
+    beside them. How to use, add and remove them, and how to move an existing
+    machine, is in [`account-profiles.md`](account-profiles.md); this is why it
+    is built this way.
+    - **One OS user.** Separate users would isolate better, but were not an
+      option, so every tool is pointed at another folder per profile instead:
+      `~/.account-profiles/<name>/`, through the variables that the tools
+      themselves offer (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GH_CONFIG_DIR`, ...).
+      The default profile sets none of them, so that desktop apps and anything
+      that starts without a shell are Gravytrain's too.
+    - **In `env.sh`, not `~/.zshrc`** (item 30), so agents, scripts and hooks
+      get the same answer as a terminal. The folder decides, except that a
+      shell started by another keeps that one's profile: an agent must not
+      change accounts because it runs a command in another project.
+    - **Dropping before setting.** Whatever the previous profile exported goes
+      first, by name, by manifest and for every `*_API_KEY`. Each profile's
+      saved logins carry a stamp, a hash of what decides its accounts, so a
+      change of accounts makes the old ones unfindable instead of wrong.
+      `run_after_0036` then deletes them.
+    - **Wrappers for `gh` and `opencode`** in `~/.local/bin`: the real `gh` falls
+      back to the last token in the shared keychain when it has no sign-in, and
+      `opencode` joins a server that is already running, whoever's it is.
+      [`real-program.sh.tmpl`](../.chezmoitemplates/real-program.sh.tmpl) loads
+      the profile when they were started without a shell.
+    - **Folders**:
+      [`run_after_0036-account-profiles.sh.tmpl`](../run_after_0036-account-profiles.sh.tmpl)
+      runs on every apply and makes what is missing. It stops when a folder of
+      one profile is a link into another's. Codex gets a `config.toml` that
+      keeps its sign-in in that folder instead of the shared keychain. The
+      clone script (item 24) makes `~/projects-gravytrain` with `~/projects` as
+      a link to it on a new machine. It never moves an existing `~/projects`:
+      [`scripts/move-project-folders.sh`](../scripts/move-project-folders.sh)
+      does, by hand, because Claude Code's history has to come along.
+    - **Mistakes stop the apply**
+      ([`validate-profiles.tmpl`](../.chezmoitemplates/validate-profiles.tmpl)):
+      an unknown setting or name could otherwise put a shell on the wrong
+      account without a word.
 
 ## Manifest conventions
 

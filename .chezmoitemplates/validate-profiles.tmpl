@@ -1,0 +1,30 @@
+{{- define "validate-profiles.tmpl" -}}
+{{- /* A mistake here could put a shell on the wrong account, so stop the apply instead. */ -}}
+{{- $p := .profiles -}}
+{{- range $key, $_ := $p -}}
+  {{- if not (has $key (list "default" "list")) -}}{{- fail (printf "profiles.%s is not a known setting; profiles belong under profiles.list" $key) -}}{{- end -}}
+{{- end -}}
+{{- if or (not (kindIs "map" $p.list)) (not (hasKey $p "default")) -}}{{- fail "profiles needs a default and a list" -}}{{- end -}}
+{{- if not (hasKey $p.list (toString $p.default)) -}}{{- fail (printf "profiles.default: %q is not in profiles.list" (toString $p.default)) -}}{{- end -}}
+{{- $owners := list -}}{{- range .git.ssh_accounts -}}{{- $owners = append $owners .github_owner -}}{{- end -}}
+{{- range $aws, $domains := .codeartifact -}}{{- range $domains -}}
+  {{- if not (regexMatch "^([A-Z][A-Z0-9_]*_)?CODEARTIFACT_AUTH_TOKEN$" (get . "env" | default "CODEARTIFACT_AUTH_TOKEN")) -}}{{- fail (printf "codeartifact.%s: env %q must end in CODEARTIFACT_AUTH_TOKEN" $aws .env) -}}{{- end -}}
+{{- end -}}{{- end -}}
+{{- $used := dict -}}
+{{- range $name, $profile := $p.list -}}
+  {{- if not (regexMatch "^[a-z0-9][a-z0-9-]*$" $name) -}}{{- fail (printf "profile name %q: use lower-case letters, digits and -" $name) -}}{{- end -}}
+  {{- if not (kindIs "map" $profile) -}}{{- fail (printf "profiles.list.%s must be a map; write {} for one without settings" $name) -}}{{- end -}}
+  {{- range $key, $value := $profile -}}
+    {{- if not (has $key (list "aws_profile" "git_owner" "op_account_id" "op_vault_id")) -}}{{- fail (printf "profiles.list.%s.%s is not a known setting" $name $key) -}}{{- end -}}
+    {{- if not (regexMatch "^[A-Za-z0-9][A-Za-z0-9._-]*$" (toString $value)) -}}{{- fail (printf "profiles.list.%s.%s: %q is not a valid value" $name $key (toString $value)) -}}{{- end -}}
+    {{- if and (eq $name $p.default) (ne $key "aws_profile") -}}{{- fail (printf "profiles.list.%s.%s: the default profile uses git.default_ssh_owner and 1password" $name $key) -}}{{- end -}}
+    {{- if eq $key "aws_profile" -}}
+      {{- $id := printf "%s %s" $key (toString $value) -}}
+      {{- if hasKey $used $id -}}{{- fail (printf "profiles: %s is in both %s and %s" $id (get $used $id) $name) -}}{{- end -}}
+      {{- $_ := set $used $id $name -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if and (hasKey $profile "git_owner") (not (has $profile.git_owner $owners)) -}}{{- fail (printf "profiles.list.%s.git_owner %q is not in git.ssh_accounts" $name $profile.git_owner) -}}{{- end -}}
+  {{- if ne (hasKey $profile "op_account_id") (hasKey $profile "op_vault_id") -}}{{- fail (printf "profiles.list.%s: set op_account_id and op_vault_id together, or neither" $name) -}}{{- end -}}
+{{- end -}}
+{{- end -}}
