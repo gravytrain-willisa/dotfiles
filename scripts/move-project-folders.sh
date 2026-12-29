@@ -107,13 +107,14 @@ fi
 # its sessions ran in do; one with only a memory goes by the folders there are. Both of
 # those would even share one history.
 key() { printf '%s' "$1" | LC_ALL=C sed 's/[^A-Za-z0-9]/-/g'; }
+history="$home/.claude/projects"
 belongs() { # <history folder>: yes, no, mixed or unsure
   local wanted dir seen="" ours="" theirs="" p
   wanted="$(basename "$1")"
   while IFS= read -r dir; do
     [ -n "$dir" ] || continue
     seen=1
-    [ "$(key "$dir")" = "$wanted" ] || continue
+    [ "$history/$(key "$dir")" -ef "$1" ] || continue # not by name: a Mac ignores capitals
     case "$dir/" in "$from"/*) ours=1 ;; *) theirs=1 ;; esac
   done <<EOF
 $(find "$1" -maxdepth 1 -name '*.jsonl' -exec grep -ho '"cwd":"[^"]*"' {} + 2>/dev/null | sort -u | sed 's/^"cwd":"//;s/"$//')
@@ -124,7 +125,7 @@ EOF
   esac
   [ -z "$seen" ] || { echo no; return; }
   for dir in "$from" "$from"/* "$from"/*/*; do
-    if [ -d "$dir" ] && [ "$(key "$dir")" = "$wanted" ]; then echo yes; return; fi
+    if [ -d "$dir" ] && [ "$history/$(key "$dir")" -ef "$1" ]; then echo yes; return; fi
   done
   for p in $profiles; do
     case "$wanted-" in "$(key "$home/projects-$p")"-*) echo no; return ;; esac
@@ -133,7 +134,6 @@ EOF
 }
 
 echo "Claude Code's history:"
-history="$home/.claude/projects"
 old="$(key "$from")"
 rc=0
 for h in "$history/$old" "$history/$old"[!A-Za-z0-9]*; do

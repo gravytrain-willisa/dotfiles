@@ -9,6 +9,7 @@
 [ "$(uname)" = Darwin ] || { echo "SKIPPED: needs macOS (sandbox-exec, script)"; exit 0; }
 exec </dev/null
 unset ${!GIT_@} # started by Git, for example from a hook, it would work on that repository
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null # nor run your own hooks
 # The system refuses to start the real login tools from anywhere below, whatever PATH says.
 [ -n "$PROFILES_TEST_BOXED" ] || PROFILES_TEST_BOXED=1 exec sandbox-exec -p '(version 1)(allow default)(deny process-exec (regex #"^/(opt/homebrew|usr/local|Applications|Users)/.*/(op|aws|aws-vault|gh|claude|codex|agy|docker|opencode|t3)$") (literal "/bin/launchctl"))' /bin/bash "$0" "$@"
 R="$(cd "${1:-$(dirname "$0")/..}" && pwd -P)" || exit 1
@@ -359,7 +360,7 @@ rc=0"
   session personal/site; mv $hist/$(k projects-personal/site) $W/sitehist; cp $hist/$(k personal/site)/s.jsonl $own/
   eq "a finished copy does not stand in the way of the rest" "$(mv_ $H/personal personal --go | tail -1) $(names $hist | grep -c ' projects-personal-site ')" "rc=0 1"
   H=$W/homem2; hist=$H/.claude/projects; mkdir -p $H/Projects/personal-site $H/projects-personal/site; session Projects/app; session Projects/personal-site
-  mkdir -p $H/x; echo "{\"cwd\":\"$H/Projects-personal/site\"}" > $hist/$(k Projects/personal-site)/other.jsonl
+  mkdir -p $H/x; echo "{\"cwd\":\"$H/projects-personal/site\"}" > $hist/$(k Projects/personal-site)/other.jsonl
   has "history shared with a folder elsewhere: left alone" "$(mv_ $H/projects gravytrain --go)" "left alone, it has sessions of a folder elsewhere too: $hist/$(k Projects/personal-site)"
   eq "a folder with a capital: its history comes along" "$(ls $H | tr '\n' ' ')$(names $hist)" "Projects projects-gravytrain projects-personal x Projects-personal-site projects-gravytrain-app "
 ) > $W/m1 2>&1 &
