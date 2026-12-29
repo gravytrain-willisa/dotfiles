@@ -9,9 +9,11 @@
 # version number, no space (`>=16`, not `>= 16`). Multiple constraints on
 # one line are ANDed together, e.g. `>=16 <20` = Node 16 through 19. This is
 # major-version-only comparison, not full semver.
+#
+# Claude Code and Codex don't belong here: brew-packages.txt (macOS/WSL) and
+# winget.ai_packages (native Windows) install them, and an npm copy would come
+# first on PATH and hide those.
 
-@anthropic-ai/claude-code >=22
-@openai/codex >=22
 gulp-cli >=10
 npm-check-updates >=22
 snyk >=22

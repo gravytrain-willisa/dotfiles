@@ -50,6 +50,19 @@ llimllib/tap/aver
 # JetBrains' own install.sh, which does real per-OS detection.
 jetbrains/junie/junie
 
+# AI coding CLIs, on both macOS and WSL (native Windows: winget.ai_packages in
+# .chezmoidata/dotfiles.yaml). Not npm globals: the vendors ship native
+# binaries, and an npm copy exists once per Node version. All but OpenCode are
+# casks with Linux builds; `brew install` finds them without `--cask`, and
+# `brew upgrade` covers them. `claude-code@latest` follows new releases at
+# once; plain `claude-code` is about a week behind. OpenCode's own tap is the
+# one it recommends (Homebrew's `opencode` formula lags). Antigravity's command
+# is `agy`. T3 Code's `t3` isn't on Homebrew: see run_once_0033.
+claude-code@latest
+codex
+antigravity-cli
+anomalyco/tap/opencode-v2
+
 # PHP
 php
 composer

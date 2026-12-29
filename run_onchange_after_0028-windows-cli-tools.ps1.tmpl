@@ -3,8 +3,9 @@ param([switch]$DryRun)
 # Native Windows only (see .chezmoiignore). Installs the same AWS/1Password
 # CLIs WSL mode puts on the Windows side (winget.aws_packages in
 # .chezmoidata/dotfiles.yaml, shared with run_once_0015 and both update-alls), plus
-# nvm-windows 2.x (AuthorSoftware.NVMWindows) for run_onchange_after_0029. Re-runs whenever that
-# list changes. Only installs what's missing; `update-all`
+# nvm-windows 2.x (AuthorSoftware.NVMWindows) for run_onchange_after_0029, and
+# the AI coding CLIs (winget.ai_packages). Re-runs whenever either list
+# changes. Only installs what's missing; `update-all`
 # (~\.config\dotfiles\update-all.ps1, through ~\.local\bin\update-all.cmd)
 # upgrades them. Also puts ~\.local\bin on the user PATH for that command.
 
@@ -14,8 +15,14 @@ $packages = @(
 {{- end }}
     @{ Id = 'AuthorSoftware.NVMWindows'; Exe = 'nvm.exe' }
 )
+$aiPackages = @(
+{{- range .winget.ai_packages }}
+    @{ Id = '{{ .id }}'; Name = '{{ .name }}' },
+{{- end }}
+    $null
+) | Where-Object { $_ }
 
-# ~\.local\bin holds update-all.cmd (dot_local/bin/update-all.cmd).
+# ~\.local\bin holds update-all.cmd and codex.cmd (dot_local/bin).
 $localBin = Join-Path $homePath.Replace('/', '\') '.local\bin'
 Initialize-Directory $localBin
 Add-UserPathEntries @($localBin)
@@ -25,7 +32,7 @@ Update-SessionPath
 $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
 if ($null -eq $winget) {
     Write-Warning 'winget.exe not found on PATH - install these manually (App Installer from the Microsoft Store provides winget):'
-    foreach ($package in $packages) {
+    foreach ($package in @($packages) + @($aiPackages)) {
         Write-Warning "  winget install --id $($package.Id) -e"
     }
     exit 0
@@ -48,6 +55,29 @@ foreach ($package in $packages) {
         continue
     }
     Invoke-Native $winget.Source @('install', '--id', $package.Id, '-e', '--silent', '--accept-package-agreements', '--accept-source-agreements') -AllowedExitCodes @(0, $wingetAlreadyCurrent)
+}
+
+# Judged by `winget list` (read-only, so it runs under -DryRun too), not by a
+# command on PATH: claude.exe/codex.exe there can be nvm's shims of old npm
+# copies. One failure doesn't stop the rest; the script still fails at the
+# end so chezmoi retries it on the next apply.
+$failed = New-Object 'System.Collections.Generic.List[string]'
+foreach ($package in $aiPackages) {
+    & $winget.Source list --id $package.Id -e --accept-source-agreements | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Output "$($package.Name) is already installed."
+        continue
+    }
+    try {
+        Invoke-Native $winget.Source @('install', '--id', $package.Id, '-e', '--silent', '--accept-package-agreements', '--accept-source-agreements') -AllowedExitCodes @(0, $wingetAlreadyCurrent)
+    }
+    catch {
+        Write-Warning $_.Exception.Message
+        $failed.Add($package.Name)
+    }
+}
+if ($failed.Count -gt 0) {
+    throw ('These AI CLIs failed to install: ' + ($failed -join ', ') + '. chezmoi will retry them on the next apply.')
 }
 
 if (-not $DryRun) {

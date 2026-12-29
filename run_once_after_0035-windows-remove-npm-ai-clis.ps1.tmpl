@@ -1,0 +1,75 @@
+param([switch]$DryRun)
+{{ template "windows-provision.ps1.tmpl" . }}
+# Native Windows only (see .chezmoiignore): run_once_after_0034's counterpart.
+# One-time move of Claude Code and Codex from npm globals to winget
+# (winget.ai_packages, installed by run_onchange_after_0028). nvm's shim
+# folder comes first on the user PATH, so the npm copies would hide the new
+# ones. Only these two packages, only from windows.tools_root's Node versions,
+# and each only once its winget replacement runs (which also shows that Smart
+# App Control allows it). Settings and sign-ins aren't touched.
+
+$packagesRoot = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
+$moves = @(
+    @{ Package = '@anthropic-ai/claude-code'; Id = 'Anthropic.ClaudeCode'; Exe = 'claude.exe'; Shim = 'claude.exe' },
+    # The zip's own file name; see dot_local/bin/codex.cmd.
+    @{ Package = '@openai/codex'; Id = 'OpenAI.Codex'; Exe = 'codex-*-pc-windows-msvc.exe'; Shim = 'codex.exe' }
+)
+
+function Test-WingetCommand {
+    param([string]$Id, [string]$Exe)
+
+    $file = Get-ChildItem -Path (Join-Path $packagesRoot "$($Id)_*\$Exe") -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $file) {
+        return $false
+    }
+    try {
+        & $file.FullName --version | Out-Null
+        return ($LASTEXITCODE -eq 0)
+    }
+    catch {
+        return $false
+    }
+}
+
+$nodeDirs = @(Get-ChildItem -Path (Join-Path $toolsRoot 'nodejs\v*') -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+$kept = @()
+$shims = @()
+foreach ($move in $moves) {
+    $folder = "node_modules\$($move.Package.Replace('/', '\'))"
+    $found = @($nodeDirs | Where-Object { Test-Path -LiteralPath (Join-Path $_ $folder) })
+    if ($found.Count -eq 0) {
+        continue
+    }
+    if (-not (Test-WingetCommand $move.Id $move.Exe)) {
+        $kept += $move.Package
+        continue
+    }
+    foreach ($nodeDir in $found) {
+        Invoke-NodeNpm $nodeDir @('uninstall', '-g', '--prefix', $nodeDir, $move.Package)
+    }
+    $shims += $move.Shim
+}
+
+if ($shims.Count -gt 0) {
+    # nvm recreates its shims from what is installed; one it leaves behind
+    # would still hide the new command, so remove that generated file too.
+    $nvm = Get-NvmWindowsPath
+    if ($nvm) {
+        Update-NvmShims $nvm @()
+        foreach ($shim in $shims) {
+            $file = Join-Path (Get-NvmShimPath $nvm) $shim
+            if (-not (Test-Path -LiteralPath $file)) {
+                continue
+            }
+            if ($DryRun) {
+                Write-Output "DRYRUN: delete $file"
+            }
+            else {
+                Remove-Item -LiteralPath $file -Force
+            }
+        }
+    }
+}
+if ($kept.Count -gt 0) {
+    throw ('Kept the npm copies of ' + ($kept -join ', ') + ': the winget replacement is missing or does not run. chezmoi will retry on the next apply.')
+}

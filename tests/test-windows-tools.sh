@@ -1,8 +1,8 @@
 #!/bin/bash
 # Checks the native Windows provisioning scripts (run_onchange_after_0028..0030
-# and 0032), the desktop apps script for macOS/WSL (run_onchange_after_0031),
+# and 0032, run_once_after_0035), the desktop apps script for macOS/WSL (run_onchange_after_0031),
 # native update-all (dot_config/dotfiles/update-all.ps1.tmpl) and the shared
-# winget.aws_packages and desktop_apps lists they read alongside the WSL install script and the
+# winget.aws_packages, winget.ai_packages and desktop_apps lists they read alongside the WSL install script and the
 # zsh update-all. Renders the templates for Windows, then (when
 # PowerShell is reachable) runs the Node/Python scripts with -DryRun, which
 # prints planned commands instead of changing anything.
@@ -25,9 +25,11 @@ fail() {
 # wsl_distro names one that can't exist, so 0032's dry run always plans it.
 windows_override='{"chezmoi":{"os":"windows","homeDir":"C:/Users/Windows Tools Test"},"windows":{"tools_root":"D:\\Tools Test\\","wsl_distro":"DotfilesTestDistro"}}'
 wsl_override='{"chezmoi":{"os":"linux","kernel":{"osrelease":"6.1.0-microsoft-standard-WSL2"}}}'
-for script in 0028-windows-cli-tools 0029-windows-node 0030-windows-python 0032-windows-desktop-apps; do
+for script in 0028-windows-cli-tools 0029-windows-node 0030-windows-python 0032-windows-desktop-apps 0035-windows-remove-npm-ai-clis; do
+  prefix=run_onchange_after
+  if [ "$script" = 0035-windows-remove-npm-ai-clis ]; then prefix=run_once_after; fi
   chezmoi --source="$root" --override-data "$windows_override" execute-template \
-    < "$root/run_onchange_after_$script.ps1.tmpl" > "$tmp/$script.ps1"
+    < "$root/${prefix}_$script.ps1.tmpl" > "$tmp/$script.ps1"
   if LC_ALL=C grep -n '[^ -~	]' "$tmp/$script.ps1" >/dev/null; then
     fail "$script.ps1 contains non-ASCII text, which Windows PowerShell 5.1 misreads without a BOM"
   fi
@@ -53,7 +55,7 @@ managed_for() {
 }
 windows_managed="$(managed_for windows)"
 linux_managed="$(managed_for linux)"
-for file in .config/dotfiles/update-all.ps1 .local/bin/update-all.cmd; do
+for file in .config/dotfiles/update-all.ps1 .local/bin/update-all.cmd .local/bin/codex.cmd; do
   printf '%s\n' "$windows_managed" | grep -Fx "$file" >/dev/null || fail "$file is not installed on Windows"
   if printf '%s\n' "$linux_managed" | grep -Fx "$file" >/dev/null; then fail "$file is installed on Linux"; fi
 done
@@ -71,7 +73,7 @@ fallback_out="$(WINDIR='C:\WINDOWS' chezmoi --source="$root" --destination="$tmp
   --override-data '{"chezmoi":{"os":"windows","homeDir":"C:/Users/Windows Tools Test"}}' diff --no-pager)"
 for target in .gitconfig .config/git/windows-refresh.ps1 .config/dotfiles/update-all.ps1 .local/bin/update-all.cmd \
   0027-windows-git.ps1 0028-windows-cli-tools.ps1 0029-windows-node.ps1 0030-windows-python.ps1 \
-  0032-windows-desktop-apps.ps1; do
+  0032-windows-desktop-apps.ps1 0035-windows-remove-npm-ai-clis.ps1 .local/bin/codex.cmd; do
   printf '%s\n' "$fallback_out" | grep -Fx "+++ b/$target" >/dev/null || fail "WSL fallback does not apply $target"
 done
 if printf '%s\n' "$fallback_out" | grep -E '^\+\+\+ b/\.(zshrc|zshenv|bash_env|aws|ssh)' >/dev/null; then
@@ -112,6 +114,18 @@ for id in $ids; do
   grep -F "'$id'," "$tmp/update-all.ps1" >/dev/null || fail "native update-all does not upgrade $id"
 done
 grep -F "'AuthorSoftware.NVMWindows'" "$tmp/update-all.ps1" >/dev/null || fail 'native update-all does not upgrade nvm-windows 2.x'
+
+# The AI CLIs are winget-installed and upgraded by native Windows only, and are
+# no longer npm globals, whose copies would hide them.
+ai_ids="$(chezmoi --source="$root" execute-template '{{ range .winget.ai_packages }}{{ .id }} {{ end }}')"
+test -n "$ai_ids" || fail 'winget.ai_packages is empty'
+for id in $ai_ids; do
+  grep -F "@{ Id = '$id';" "$tmp/0028-windows-cli-tools.ps1" >/dev/null || fail "0028 does not install $id"
+  grep -F "'$id'," "$tmp/update-all.ps1" >/dev/null || fail "native update-all does not upgrade $id"
+done
+if grep -E '^(@anthropic-ai/claude-code|@openai/codex)' "$root/dot_config/dotfiles/node-globals.txt" >/dev/null; then
+  fail 'node-globals.txt still installs an AI CLI'
+fi
 
 # Every desktop app reaches its installers and both update-alls; an entry
 # without a key (WSL has no cask) is skipped on that platform.
@@ -281,18 +295,22 @@ add_package() {
   printf '{"name":"%s","bin":%s}\n' "$2" "$3" > "$trust_root/nodejs/$1/node_modules/$2/package.json"
 }
 for version in v26.3.1 v24.11.0; do
-  add_package "$version" @openai/codex '"bin/codex.js"'
+  add_package "$version" @scope/tool '"bin/tool.js"'
   add_package "$version" gulp-cli '{"gulp":"bin/gulp.js"}'
   add_package "$version" npm-check-updates '{"npm-check-updates":"cli.js","ncu":"cli.js"}'
   add_package "$version" not-in-manifest '{"stranger":"cli.js"}'
 done
 trust_root_json="$(native_path "$trust_root" | sed 's/\\/\\\\/g')"
 trust_override="{\"chezmoi\":{\"os\":\"windows\",\"homeDir\":\"C:/Users/Windows Tools Test\"},\"windows\":{\"tools_root\":\"$trust_root_json\",\"wsl_distro\":\"DotfilesTestDistro\"}}"
-chezmoi --source="$root" --override-data "$trust_override" execute-template \
-  < "$root/run_onchange_after_0029-windows-node.ps1.tmpl" > "$tmp/trust-node.ps1"
-chezmoi --source="$root" --override-data "$trust_override" execute-template \
-  < "$root/dot_config/dotfiles/update-all.ps1.tmpl" > "$tmp/trust-update-all.ps1"
-trust_line='nvm.exe firewall trust module add codex gulp ncu npm-check-updates'
+printf '@scope/tool >=22\ngulp-cli >=10\nnpm-check-updates >=22\n' > "$tmp/trust-globals.txt"
+# render_trust <template>: with that manifest in place of node-globals.txt.
+render_trust() {
+  sed "s#{{ include \"dot_config/dotfiles/node-globals.txt\" | b64enc }}#$(base64 < "$tmp/trust-globals.txt" | tr -d "\r\n")#" "$1" |
+    chezmoi --source="$root" --override-data "$trust_override" execute-template
+}
+render_trust "$root/run_onchange_after_0029-windows-node.ps1.tmpl" > "$tmp/trust-node.ps1"
+render_trust "$root/dot_config/dotfiles/update-all.ps1.tmpl" > "$tmp/trust-update-all.ps1"
+trust_line='nvm.exe firewall trust module add gulp ncu npm-check-updates tool'
 trust_out="$(run_dry "$tmp/trust-node.ps1")"
 expect "$trust_out" "DRYRUN: C:\\nvm-dry-run\\$trust_line"
 trust_update_out="$(run_dry_in "$tmp/empty" 'C:\nvm-test-missing' "$tmp/trust-update-all.ps1" -SkipChezmoiUpdate)"
@@ -309,6 +327,17 @@ case "$real_node_out" in *'nvm.exe use version 26.3.1'*) ;; *) fail "real nvm-ve
 # No nvm-windows yet: 0028 installs 2.x.
 cli_out="$(run_dry "$tmp/0028-windows-cli-tools.ps1")"
 case "$cli_out" in *'install --id AuthorSoftware.NVMWindows -e'*) ;; *) fail "0028 did not plan nvm-windows 2.x: $cli_out" ;; esac
+
+# Each AI CLI is either found by `winget list` or planned.
+for id in $ai_ids; do
+  case "$cli_out" in *"install --id $id -e --silent"*|*' is already installed.'*) ;; *) fail "0028 neither found nor planned $id: $cli_out" ;; esac
+done
+ai_seen=0
+for id in $ai_ids; do
+  case "$cli_out" in *"install --id $id -e --silent"*) ai_seen=$((ai_seen + 1)) ;; esac
+done
+ai_seen=$((ai_seen + $(printf '%s\n' "$cli_out" | grep -c ' is already installed\.$' || true)))
+test "$ai_seen" = "$(printf '%s\n' $ai_ids | wc -l | tr -d ' ')" || fail "0028 did not account for every AI CLI: $cli_out"
 
 # nvm-windows 2.x already installed: 0028 skips it, 0029 drives that nvm.exe.
 nvm2_exe="$(native_path "$tmp/localappdata-nvm2/Author Software/nvm/nvm.exe")"
@@ -344,6 +373,47 @@ test "$(printf '%s\n' "$apps_out" | grep -c -e ' is already installed\.$' -e 'wi
   fail "0032 did not account for every desktop app: $apps_out"
 expect "$apps_out" 'DRYRUN: wsl.exe --install -d DotfilesTestDistro --no-launch'
 
+# 0035 removes an npm copy only once its winget replacement runs. curl.exe
+# stands in for the replacements: it is signed and answers --version.
+move_root="$tmp/move-root"
+move_local="$tmp/move-localappdata"
+mkdir -p "$move_root/nodejs/v26.3.1/node_modules/@anthropic-ai/claude-code" \
+  "$move_root/nodejs/v24.11.0/node_modules/@openai/codex" "$move_local/Author Software/nvm/.nodejs"
+: > "$move_local/Author Software/nvm/nvm.exe"
+: > "$move_local/Author Software/nvm/.nodejs/claude.exe"
+move_root_win="$(native_path "$move_root")"
+move_json="$(printf '%s' "$move_root_win" | sed 's/\\/\\\\/g')"
+chezmoi --source="$root" --override-data "{\"chezmoi\":{\"os\":\"windows\",\"homeDir\":\"C:/Users/Windows Tools Test\"},\"windows\":{\"tools_root\":\"$move_json\"}}" \
+  execute-template < "$root/run_once_after_0035-windows-remove-npm-ai-clis.ps1.tmpl" > "$tmp/move.ps1"
+move_out="$(run_dry_in "$move_local" 'C:\nvm-test-missing' "$tmp/move.ps1" || true)"
+case "$move_out" in *'DRYRUN:'*) fail "0035 planned a removal without a replacement: $move_out" ;; esac
+case "$move_out" in *'Kept the npm copies of @anthropic-ai/claude-code, @openai/codex'*) ;; *) fail "0035 did not report the kept npm copies: $move_out" ;; esac
+if [ -f /mnt/c/Windows/System32/curl.exe ]; then
+  for exe in Anthropic.ClaudeCode_test/claude.exe OpenAI.Codex_test/codex-x86_64-pc-windows-msvc.exe; do
+    mkdir -p "$move_local/Microsoft/WinGet/Packages/${exe%/*}"
+    cp /mnt/c/Windows/System32/curl.exe "$move_local/Microsoft/WinGet/Packages/$exe"
+  done
+  move_out="$(run_dry_in "$move_local" 'C:\nvm-test-missing' "$tmp/move.ps1")"
+  expect "$move_out" "DRYRUN: $move_root_win\\nodejs\\v26.3.1\\npm.cmd uninstall -g --prefix $move_root_win\\nodejs\\v26.3.1 @anthropic-ai/claude-code"
+  expect "$move_out" "DRYRUN: $move_root_win\\nodejs\\v24.11.0\\npm.cmd uninstall -g --prefix $move_root_win\\nodejs\\v24.11.0 @openai/codex"
+  test "$(printf '%s\n' "$move_out" | grep -c 'npm.cmd uninstall')" = 2 || fail "0035 planned other removals: $move_out"
+  expect "$move_out" "DRYRUN: delete $(native_path "$move_local/Author Software/nvm/.nodejs/claude.exe")"
+
+  # codex.cmd finds the zip's exe by pattern, and passes arguments and the
+  # exit code through.
+  cp "$root/dot_local/bin/codex.cmd" "$tmp/codex.cmd"
+  run_codex() {
+    (cd /mnt/c && LOCALAPPDATA="$(native_path "$1")" WSLENV="LOCALAPPDATA${WSLENV:+:$WSLENV}" \
+      "$power_shell" -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "& '$(native_path "$tmp/codex.cmd")' $2; exit \$LASTEXITCODE" 2>&1 | tr -d '\r')
+  }
+  case "$(run_codex "$move_local" --version)" in curl\ *) ;; *) fail 'codex.cmd did not run the winget exe' ;; esac
+  got=0
+  run_codex "$move_local" "--proto '=file' -w 'a (b) & c' 'http://localhost/(x)'" >/dev/null || got=$?
+  test "$got" = 1 || fail "codex.cmd returned $got, not the exe's exit code 1"
+  codex_missing="$(run_codex "$tmp/empty" --version || true)"
+  case "$codex_missing" in *'winget install --id OpenAI.Codex'*) ;; *) fail "codex.cmd did not explain a missing Codex: $codex_missing" ;; esac
+fi
+
 python_out="$(run_dry "$tmp/0030-windows-python.ps1")"
 pyenv_home='D:\Tools Test\pyenv\pyenv-win\'
 expect "$python_out" "DRYRUN: set user env PYENV_ROOT=$pyenv_home"
@@ -361,7 +431,7 @@ case "$python_out" in *'pyenv-win.git D:\Tools Test\pyenv'*) ;; *) fail "pyenv-w
 # upgrades, newest patch of each nvm-versions.txt line (stub index) with its
 # globals, the default made nvm's default, reshim, and the pyenv-win pull.
 update_out="$(run_dry_in "$tmp/localappdata-nvm2" 'C:\nvm-test-missing' "$tmp/update-all.ps1" -SkipChezmoiUpdate)"
-for id in $ids $app_ids AuthorSoftware.NVMWindows; do
+for id in $ids $ai_ids $app_ids AuthorSoftware.NVMWindows; do
   case "$update_out" in *"winget.exe upgrade --id $id -e --silent"*) ;; *) fail "update-all did not plan winget upgrade of $id: $update_out" ;; esac
 done
 case "$update_out" in *'chezmoi'*) fail "update-all ran chezmoi despite -SkipChezmoiUpdate: $update_out" ;; esac

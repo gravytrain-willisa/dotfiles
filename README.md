@@ -2,13 +2,15 @@
 
 Personal [chezmoi](https://www.chezmoi.io/)-managed dotfiles for provisioning
 a consistent development environment on macOS and WSL2 Ubuntu, with a
-lighter native Windows mode (Git, AWS/1Password CLIs, Node and Python). GitHub account: `gravytrain-willisa`.
+lighter native Windows mode (Git, AWS/1Password and AI CLIs, Node and Python). GitHub account: `gravytrain-willisa`.
 
 It provisions:
 - zsh + oh-my-zsh + starship
 - Homebrew/Linuxbrew packages
-- Desktop apps (Docker Desktop, 1Password, JetBrains Toolbox, VS Code; WSL
-  itself on native Windows) through Homebrew casks or winget
+- Desktop apps (Docker Desktop, 1Password, JetBrains Toolbox, VS Code,
+  ChatGPT, Claude, Google Antigravity, T3 Code, OpenCode; WSL itself on
+  native Windows) through Homebrew casks or winget
+- AI coding CLIs: `claude`, `codex`, `agy` (Antigravity), `opencode` and `t3`
 - SDKMAN Java/Gradle/Maven
 - nvm Node versions and global npm tools
 - pyenv Python versions and pip tools
@@ -41,7 +43,7 @@ day-to-day path: install, customize, common commands, and troubleshooting.
 ## Prerequisites
 
 - macOS or WSL2 Ubuntu for the full setup; native Windows supports the
-  lighter mode described below (Git, AWS/1Password CLIs, Node and Python).
+  lighter mode described below (Git, AWS/1Password and AI CLIs, Node and Python).
 - GitHub access to this **private** repository — the Quick start command
   below will fail on the initial `git clone` without it.
 - `curl` and `git` available for the macOS/WSL quick start; native Windows
@@ -130,6 +132,8 @@ Chezmoi can't do these for you. Item numbers below refer to
 
 | Step | Action |
 |---|---|
+| AI tools | Sign in once in each desktop app, and separately for the CLIs on each of Windows, WSL and macOS: `claude auth login`, `codex login`, `opencode auth login`, and `agy` (item 33, "AI coding CLIs") |
+| T3 Code | Open the desktop app once: that sets up its `t3` command. On Windows, pick your distro under Settings → Sharing & access to run agents inside WSL with the CLIs installed there (item 33) |
 | `op-login` API keys | Create 1Password items for Anthropic/OpenAI/Snyk (or whatever you add to `op-env-vars.txt`) (item 18, "Env vars from 1Password") |
 | Claude skills' secrets | Put skill API keys (Tempo, Atlassian) in the `AI Skills Access` vault, and the `Claude` service account's token in `GT Digital/Service Account Auth Token - Claude`. `op-login` exports it as `CLAUDE_OP_SERVICE_ACCOUNT_TOKEN` (item 18, "Claude's 1Password service account") |
 | Optional `ssh-login` fallback key | Add the work key's `op://…/private key` reference to [`ssh-keys.txt`](dot_config/dotfiles/ssh-keys.txt); run `ssh-login` only for tools that need the temporary Linux-agent cache (item 15, "1Password SSH agent") |
@@ -143,7 +147,7 @@ Chezmoi can't do these for you. Item numbers below refer to
 | `chezmoi diff` | Preview what `chezmoi apply` would change — renders every template, runs no scripts |
 | `chezmoi apply -v` | Apply for real, printing each script's output |
 | `chezmoi update` | `git pull` the source dir *then* `chezmoi apply` — use this, not plain `apply`, to pick up changes made/pushed since the source dir was last cloned |
-| `update-all` | Update chezmoi, brew/apt, Node patch versions, npm globals, SDKMAN metadata, Python patch versions with pip and the `pip-packages.txt` packages, the winget-installed Windows CLIs and desktop apps (WSL only; on macOS the desktop apps update themselves), and the JRebel agent (WSL only) in one go (runs `chezmoi update`, so it also pulls). On native Windows, `update-all` in PowerShell or cmd does the Windows equivalent: `chezmoi update`, the winget CLIs, desktop apps and nvm-windows, Node patches and npm globals, pyenv-win, and Python patches with pip and the `pip-packages.txt` packages |
+| `update-all` | Update chezmoi, brew/apt, Node patch versions, npm globals, SDKMAN metadata, Python patch versions with pip and the `pip-packages.txt` packages, T3 Code's `t3` (WSL/Linux), the winget-installed Windows AWS/1Password CLIs and desktop apps (WSL only; on macOS the desktop apps update themselves), and the JRebel agent (WSL only) in one go (runs `chezmoi update`, so it also pulls). On native Windows, `update-all` in PowerShell or cmd does the Windows equivalent: `chezmoi update`, the winget CLIs (including the AI ones), desktop apps and nvm-windows, Node patches and npm globals, pyenv-win, and Python patches with pip and the `pip-packages.txt` packages |
 | `update-node [--all]` | Install the newest patch of the default Node version (`--all`: every version in `nvm-versions.txt`), carrying over its global npm packages and pinning `nvm alias default` to the exact patch. `nvm install 24` alone never upgrades an installed 24.x |
 | `update-python [--all]` | Refresh pyenv's list of releases, then install the newest patch of the default Python version (`--all`: every line in `pyenv-versions.txt`; exact lines like `3.14.7` stay put), upgrade pip in it, point `pyenv global` at it and upgrade the `pip-packages.txt` packages there |
 | `link-major-versions` | Refresh the `~/.local/share/dotfiles/versions/{node,python,java}/<major>` symlinks (e.g. `node/24` → newest installed 24.x). nvm/pyenv/SDKMAN make no such link themselves. Runs automatically on every `chezmoi apply` and in `update-all` |
@@ -214,6 +218,7 @@ than the one you're already editing).
 | Global pip packages (also native Windows) | [`dot_config/dotfiles/pip-packages.txt`](dot_config/dotfiles/pip-packages.txt) |
 | Where native Windows keeps Node/Python runtimes and npm/pip caches (outside the user profile, default `C:\dev-tools`) | `windows.tools_root` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
 | Windows-native AWS/1Password CLIs installed via winget (WSL and native Windows), and upgraded by `update-all` (both) | `winget.aws_packages` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
+| AI coding CLIs | macOS/WSL: [`brew-packages.txt`](dot_config/dotfiles/brew-packages.txt); native Windows: `winget.ai_packages` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml). Not `node-globals.txt`: an npm copy comes first on `PATH` and hides them |
 | Desktop apps: a Homebrew `cask` (macOS) and/or a `winget` ID (Windows, from WSL and native mode) per app; leave either out to skip that platform. Use the standard winget ID or cask, never a Microsoft Store or Mac App Store one (the stores are expected to be locked down by Intune). Uninstall a store-installed copy first, or a second copy appears | `desktop_apps` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
 | The WSL distribution native Windows mode installs | `windows.wsl_distro` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
 | Docker images to pull | [`dot_config/dotfiles/docker-images.txt`](dot_config/dotfiles/docker-images.txt) |
@@ -314,7 +319,7 @@ key, session or when locked, despite the four-hour remembered-approval setting.
 ### Native Windows Git
 
 This repo has a **lighter native Windows mode**: Git configuration, plus the
-AWS/1Password CLIs, nvm-windows, pyenv-win, the desktop apps and WSL (step 6). It does not provision
+AWS/1Password and AI CLIs, nvm-windows, pyenv-win, the desktop apps and WSL (step 6). It does not provision
 other Windows dotfiles, the shell login functions (`aws-login`, `op-login`,
 ...), or the rest of the Unix package setup. One Git global config serves
 PowerShell and CMD (and Git clients such as TortoiseGit), independently of WSL
@@ -361,15 +366,15 @@ win="$(wslpath -u "$(cd /mnt/c && cmd.exe /c 'echo %USERPROFILE%' | tr -d '\r')"
 ```
 
 ```bash
-out=/mnt/c/Users/Public/dotfiles-native-test; mkdir -p "$out"; for s in 0028-windows-cli-tools 0029-windows-node 0030-windows-python 0032-windows-desktop-apps; do chezmoi --source="$PWD" --override-data "$data" execute-template < "run_onchange_after_$s.ps1.tmpl" > "$out/$s.ps1"; done
+out=/mnt/c/Users/Public/dotfiles-native-test; mkdir -p "$out"; for s in 0028-windows-cli-tools 0029-windows-node 0030-windows-python 0032-windows-desktop-apps; do chezmoi --source="$PWD" --override-data "$data" execute-template < "run_onchange_after_$s.ps1.tmpl" > "$out/$s.ps1"; done; s=0035-windows-remove-npm-ai-clis; chezmoi --source="$PWD" --override-data "$data" execute-template < "run_once_after_$s.ps1.tmpl" > "$out/$s.ps1"
 ```
 
 `update-all` (end of step 6) can be installed the same way: render it into
-place and copy its launcher, then run `0028` as above, which puts
+place and copy its launcher (and the `codex` one), then run `0028` as above, which puts
 `~\.local\bin` on your user `PATH`:
 
 ```bash
-mkdir -p "$win/.config/dotfiles" "$win/.local/bin"; chezmoi --source="$PWD" --override-data "$data" execute-template < dot_config/dotfiles/update-all.ps1.tmpl > "$win/.config/dotfiles/update-all.ps1"; cp dot_local/bin/update-all.cmd "$win/.local/bin/"
+mkdir -p "$win/.config/dotfiles" "$win/.local/bin"; chezmoi --source="$PWD" --override-data "$data" execute-template < dot_config/dotfiles/update-all.ps1.tmpl > "$win/.config/dotfiles/update-all.ps1"; cp dot_local/bin/update-all.cmd dot_local/bin/codex.cmd "$win/.local/bin/"
 ```
 
 That's only needed once. From then on, when `chezmoi.exe` is blocked,
@@ -549,7 +554,8 @@ Review the managed targets and rendered diff:
 Expect `.gitconfig`, `.config/git/windows-refresh.ps1`,
 `.config/git/windows-wsl.gitconfig`, the `0027-windows-git.ps1` hook, and the
 `0028-windows-cli-tools.ps1`, `0029-windows-node.ps1`,
-`0030-windows-python.ps1` and `0032-windows-desktop-apps.ps1` install scripts (step 6), with no Unix provisioning. The diff does not show all files generated by the hook.
+`0030-windows-python.ps1`, `0032-windows-desktop-apps.ps1` and
+`0035-windows-remove-npm-ai-clis.ps1` scripts (step 6), with no Unix provisioning. The diff does not show all files generated by the hook.
 Do not apply unless the targets and changes are expected.
 
 #### 4. Apply and refresh
@@ -636,15 +642,16 @@ before relying on it for WSL repositories.
 
 #### 6. CLI tools, Node, Python, desktop apps and WSL
 
-The same apply also runs four install scripts. They only add what is missing,
+The same apply also runs five scripts, the last one once only. They only add what is missing,
 and re-run when the list or manifest they embed changes:
 
 | Script | Installs | Driven by |
 |---|---|---|
-| `0028-windows-cli-tools.ps1` | aws-vault, AWS CLI, SAM CLI, 1Password CLI and nvm-windows 2.x (`AuthorSoftware.NVMWindows`), via `winget` | `winget.aws_packages` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
+| `0028-windows-cli-tools.ps1` | aws-vault, AWS CLI, SAM CLI, 1Password CLI, nvm-windows 2.x (`AuthorSoftware.NVMWindows`) and the AI CLIs (Claude Code, Codex, Antigravity, OpenCode), via `winget` | `winget.aws_packages` and `winget.ai_packages` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
 | `0029-windows-node.ps1` | Each Node version (a bare major such as `26` means its newest release) under `C:\dev-tools\nodejs` (nvm-windows' `root` setting), its npm globals, then makes the `default` version nvm's default | [`nvm-versions.txt`](dot_config/dotfiles/nvm-versions.txt), [`node-globals.txt`](dot_config/dotfiles/node-globals.txt) |
 | `0030-windows-python.ps1` | pyenv-win (cloned to `C:\dev-tools\pyenv`), each Python version, `pyenv global` for the `default` one, and the pip packages into it | [`pyenv-versions.txt`](dot_config/dotfiles/pyenv-versions.txt), [`pip-packages.txt`](dot_config/dotfiles/pip-packages.txt) |
-| `0032-windows-desktop-apps.ps1` | WSL, Docker Desktop, 1Password, JetBrains Toolbox and VS Code via `winget` (skipping any `winget list` already finds), then the WSL distribution (`wsl --install -d <distro> --no-launch`) if it isn't there | `desktop_apps` and `windows.wsl_distro` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
+| `0032-windows-desktop-apps.ps1` | WSL, Docker Desktop, 1Password, JetBrains Toolbox, VS Code, ChatGPT, Claude, Antigravity, T3 Code and OpenCode via `winget` (skipping any `winget list` already finds), then the WSL distribution (`wsl --install -d <distro> --no-launch`) if it isn't there | `desktop_apps` and `windows.wsl_distro` in [`.chezmoidata/dotfiles.yaml`](.chezmoidata/dotfiles.yaml) |
+| `0035-windows-remove-npm-ai-clis.ps1` | Nothing: removes the npm copies of Claude Code and Codex that earlier versions of this repo installed, once the winget ones run | fixed list |
 
 Node versions, pyenv-win with its Python versions, and the npm/pip download
 caches (`npm_config_cache`, `PIP_CACHE_DIR`) all live under `C:\dev-tools`,
@@ -652,7 +659,7 @@ outside your user profile: they add up to a gigabyte or so of small files that
 shouldn't slow down profile backups. Change the location with
 `windows.tools_root` in `.chezmoidata/dotfiles.yaml`; it must be a folder you
 can create without admin, which Windows allows at `C:\` by default.
-`node`, `npm`, `claude` and the other global commands run through nvm-windows'
+`node`, `npm`, `gulp` and the other global commands run through nvm-windows'
 shims, which 2.1.0 and later keep beside `nvm.exe`
 (`%LOCALAPPDATA%\Author Software\nvm\.nodejs`, on your user `PATH`). Older 2.x
 kept them in `C:\dev-tools` instead; after an upgrade, `0029` and `update-all`
@@ -677,7 +684,8 @@ In a new PowerShell window, verify:
 
 ```powershell
 aws --version; aws-vault --version; sam --version; op --version
-nvm list; node -v; claude --version
+nvm list; node -v
+claude --version; codex --version; agy --version; opencode --version
 pyenv versions; python -m pip show pipx
 ```
 
@@ -1123,7 +1131,8 @@ error messages you might hit.
 
 Run `bash tests/test-git-routing.sh`, `bash tests/test-wsl-ssh.sh`,
 `bash tests/test-wsl-exe-wrappers.sh`,
-`bash tests/test-clean-shells.sh`, `bash tests/test-windows-git.sh`, and
+`bash tests/test-clean-shells.sh`, `bash tests/test-ai-clis.sh`,
+`bash tests/test-windows-git.sh`, and
 `bash tests/test-windows-tools.sh` (native Windows install scripts, run with
 `-DryRun` so nothing is installed) with
 `chezmoi`, Git, OpenSSH and zsh
@@ -1235,6 +1244,7 @@ Shell/profile templates -> target files
   dot_config/git/windows-refresh.ps1.tmpl -> ~/.config/git/windows-refresh.ps1 (native Windows mode)
   dot_config/dotfiles/update-all.ps1.tmpl -> ~/.config/dotfiles/update-all.ps1 (native Windows update-all)
   dot_local/bin/update-all.cmd          -> ~/.local/bin/update-all.cmd (native Windows; launches update-all.ps1)
+  dot_local/bin/codex.cmd               -> ~/.local/bin/codex.cmd (native Windows; runs winget's Codex CLI)
   dot_aws/config.tmpl                   -> ~/.aws/config
   private_dot_ssh/config.tmpl           -> ~/.ssh/config (dir mode 0700)
 
@@ -1276,11 +1286,14 @@ Install scripts, in execution order (see docs/setup-sequence.md)
   run_onchange_0025-fetch-git-signing-key.sh.tmpl       (needs 1Password CLI; warns, doesn't fail, if unavailable)
   run_after_0026-link-major-versions.sh.tmpl            (every apply: node/python/java major-version symlinks)
   run_after_0027-windows-git.ps1.tmpl                   (Windows only: refresh native Git identities and public keys)
-  run_onchange_after_0028-windows-cli-tools.ps1.tmpl    (Windows only: AWS/1Password CLIs + nvm-windows via winget)
+  run_onchange_after_0028-windows-cli-tools.ps1.tmpl    (Windows only: AWS/1Password CLIs, nvm-windows + AI CLIs via winget)
   run_onchange_after_0029-windows-node.ps1.tmpl         (Windows only: nvm-windows versions + npm globals)
   run_onchange_after_0030-windows-python.ps1.tmpl       (Windows only: pyenv-win, Python versions + pip packages)
   run_onchange_after_0031-desktop-apps.sh.tmpl          (macOS: casks; WSL: winget; desktop_apps)
   run_onchange_after_0032-windows-desktop-apps.ps1.tmpl (Windows only: desktop_apps + the WSL distro via winget/wsl)
+  run_once_0033-install-t3-code-linux.sh.tmpl           (Linux only: T3 Code's `t3` command)
+  run_once_after_0034-remove-npm-ai-clis.sh.tmpl        (one-time: npm copies of claude/codex, once brew's run)
+  run_once_after_0035-windows-remove-npm-ai-clis.ps1.tmpl (Windows only: the same, once winget's run)
 ```
 
 ## WSL2 disk space management (Windows side, manual)
@@ -1381,7 +1394,7 @@ automatic/instant even with sparse mode on.
 ## Notes
 
 - The full dev environment is intended for WSL2 (Ubuntu) on Windows or macOS;
-  native Windows support is limited to Git, the AWS/1Password CLIs, Node and
+  native Windows support is limited to Git, the AWS/1Password and AI CLIs, Node and
   Python — see the cross-platform dev setup reference
   doc this was built from for the full rationale. That includes not living
   under `/mnt/c/...` long-term (slow `node_modules` installs, sluggish `git
