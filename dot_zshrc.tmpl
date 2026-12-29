@@ -1156,6 +1156,7 @@ Credential/ secret management:
 {{- if eq .chezmoi.os "darwin" }}
   open                              Start an app without handing it this terminal's accounts.
 {{- end }}
+  t3-profile <profile> [pair|restart]  A profile's own T3 Code environment: run it, make a pairing link for the T3 Code app, or restart it (macOS).
   dotfiles-env-status               Read-only, non-interactive: report account profile, op/aws caches and SSH agent mode.
 
 Updates/maintenance:
@@ -1236,7 +1237,7 @@ fi
 {{- if eq .chezmoi.os "darwin" }}
 # `open` hands this shell's variables to the app it starts, so a personal terminal would
 # start the normal T3 Code with personal accounts. Start it clean instead, as the Dock would.
-_dotfiles_start_clean() { ( _dotfiles_unload_direnv; unset DOTFILES_PROFILE DOTFILES_PROFILE_APPLIED TERM_PROGRAM; _dotfiles_parent='!'; unset -m 'T3CODE_*'; _dotfiles_drop_logins; _dotfiles_drop_folders; command "$@" ) }
+_dotfiles_start_clean() { ( _dotfiles_unload_direnv; unset DOTFILES_PROFILE DOTFILES_PROFILE_APPLIED DOTFILES_PROFILE_PIN TERM_PROGRAM; _dotfiles_parent='!'; unset -m 'T3CODE_*'; _dotfiles_drop_logins; _dotfiles_drop_folders; command "$@" ) }
 function open { _dotfiles_start_clean open "$@" }
 {{- end }}
 

@@ -134,7 +134,7 @@ Chezmoi can't do these for you. Item numbers below refer to
 |---|---|
 | AI tools | Sign in once in each desktop app, and separately for the CLIs on each of Windows, WSL and macOS: `claude auth login`, `codex login`, `opencode auth login`, and `agy login` (item 33, "AI coding CLIs"). Work accounts in the normal folders; for another [account profile](docs/account-profiles.md), again after `cd-projects <profile>` |
 | Account profiles | On a machine set up before they existed, or when adding one: follow [docs/account-profiles.md](docs/account-profiles.md) (item 34, "Account profiles") |
-| T3 Code | Open the desktop app once: that sets up its `t3` command. On Windows, pick your distro under Settings → Sharing & access to run agents inside WSL with the CLIs installed there (item 33) |
+| T3 Code | Open the desktop app once: that sets up its `t3` command. On macOS then `chezmoi apply` again, which starts the account profiles' own environments ([docs/account-profiles.md](docs/account-profiles.md)). On Windows, pick your distro under Settings → Sharing & access to run agents inside WSL with the CLIs installed there (item 33) |
 | `op-login` API keys | Create 1Password items for Anthropic/OpenAI/Snyk (or whatever you add to `op-env-vars.txt`) (item 18, "Env vars from 1Password") |
 | Claude skills' secrets | Put skill API keys (Tempo, Atlassian) in the `AI Skills Access` vault, and the `Claude` service account's token in `GT Digital/Service Account Auth Token - Claude`. `op-login` exports it as `CLAUDE_OP_SERVICE_ACCOUNT_TOKEN` (item 18, "Claude's 1Password service account") |
 | Optional `ssh-login` fallback key | Add the work key's `op://…/private key` reference to [`ssh-keys.txt`](dot_config/dotfiles/ssh-keys.txt); run `ssh-login` only for tools that need the temporary Linux-agent cache (item 15, "1Password SSH agent") |
@@ -170,6 +170,7 @@ Chezmoi can't do these for you. Item numbers below refer to
 | `npm-recreate-package-lock` | Recreate `package-lock.json` and `node_modules` from scratch |
 | `delete-zone-identifiers` | WSL only: delete every `*:Zone.Identifier` file (left by Windows when copying files in) under the current directory |
 | `cd-projects [profile]` | To the repositories of that [account profile](docs/account-profiles.md), or of this shell's: `~/projects`, `~/projects-<profile>` |
+| `t3-profile <profile> [pair\|restart]` | Run that account profile's own T3 Code environment, print a link that adds it to the app, or restart it (macOS) |
 
 | `cd-chezmoi` | `cd ~/.local/share/chezmoi` (the chezmoi source directory) |
 | `kgm-connect-to-jump-server <stage> <ip>` / `triton-connect-to-jump-server <stage> <ip>` | SSH tunnel to that system's jump box (needs `aws-login`; WSL-local tunnels also need `ssh-login`; set `DOTFILES_JUMP_USE_WINDOWS_SSH=1` for Windows-side DB clients) |
@@ -1257,6 +1258,7 @@ Shell/profile templates -> target files
   dot_zprofile                          -> ~/.zprofile (macOS only; re-applies env.sh after path_helper)
   dot_local/bin/executable_op.tmpl, _aws-vault.tmpl, _dotfiles-env-status.tmpl -> ~/.local/bin/ (op/aws-vault wrap the Windows .exe, WSL only)
   dot_local/bin/executable_gh.tmpl, _opencode.tmpl -> ~/.local/bin/ (run the real one with the account profile's sign-ins)
+  dot_local/bin/executable_t3-profile.tmpl -> ~/.local/bin/t3-profile (an account profile's own T3 Code environment)
   dot_gitconfig.tmpl                    -> ~/.gitconfig
   dot_config/git/windows-refresh.ps1.tmpl -> ~/.config/git/windows-refresh.ps1 (native Windows mode)
   dot_config/dotfiles/update-all.ps1.tmpl -> ~/.config/dotfiles/update-all.ps1 (native Windows update-all)
@@ -1312,7 +1314,7 @@ Install scripts, in execution order (see docs/setup-sequence.md)
   run_once_0033-install-t3-code-linux.sh.tmpl           (Linux only: T3 Code's `t3` command)
   run_once_after_0034-remove-npm-ai-clis.sh.tmpl        (one-time: npm copies of claude/codex, once brew's run)
   run_once_after_0035-windows-remove-npm-ai-clis.ps1.tmpl (Windows only: the same, once winget's run)
-  run_after_0036-account-profiles.sh.tmpl               (every apply: account profiles' folders, outdated saved logins)
+  run_after_0036-account-profiles.sh.tmpl               (every apply: account profiles' folders, outdated saved logins, T3 Code launchd agents)
 ```
 
 ## WSL2 disk space management (Windows side, manual)

@@ -3,10 +3,10 @@
 # then checks which accounts every kind of shell, agent and app gets there, logging in,
 # cloning, Git identities, the gh/opencode wrappers and the settings' validation.
 #   [ONLY='c1 e1'] tests/test-account-profiles.sh [<repo folder>]
-# All secrets are fake and op, aws, gh, docker and the AI tools are stand-ins;
+# All secrets are fake and op, aws, gh, docker, launchctl and the AI tools are stand-ins;
 # the real home is only read for nvm.sh. The sections run at the same time, about a
 # minute in all. Needs direnv, nvm and starship.
-[ "$(uname)" = Darwin ] || { echo "SKIPPED: needs macOS (sandbox-exec, script)"; exit 0; }
+[ "$(uname)" = Darwin ] || { echo "SKIPPED: needs macOS (sandbox-exec, script, plutil)"; exit 0; }
 exec </dev/null
 unset ${!GIT_@} # started by Git, for example from a hook, it would work on that repository
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null # nor run your own hooks
@@ -24,18 +24,30 @@ mkdir -p $H/{projects-personal/app,projects-gravytrain/app,projects-gravytrain/d
 cp -R $R $W/repo; R=$W/repo; python3 -I - $R/.chezmoidata/dotfiles.yaml <<'P'
 import sys
 p=sys.argv[1]; s=open(p).read(); a='  default: gravytrain\n  list:\n'; assert s.count(a)==1
-open(p,'w').write(s.replace(a,a+'    acme: {}\n    beta: {aws_profile: beta-aws, git_owner: AW-Commerce, op_account_id: BETAACC, op_vault_id: BETAVAULT}\n'))
+open(p,'w').write(s.replace(a,a+'    acme: {}\n    beta: {aws_profile: beta-aws, git_owner: AW-Commerce, t3_port: 3999, op_account_id: BETAACC, op_vault_id: BETAVAULT}\n'))
 P
 printf 'BETA_TOKEN op://Beta/x/credential\nGH_TOKEN op://Beta/gh/credential\n' > $R/dot_config/dotfiles/op-env-vars-beta.txt
 cz(){ env -i HOME=$H PATH="$PATH" "$CZ" --source=$R --destination=$H --config=$W/none.toml --persistent-state=$W/state --cache=$W/cache "$@"; }
 render(){ s="$1"; f="$2"; shift 2; i=$RANDOM$RANDOM; env -i HOME=$H PATH="$PATH" "$CZ" --source="$s" --config=$W/none.toml --persistent-state=$W/s$i --cache=$W/c$i "$@" execute-template < "$s/$f"; }
+cat > $H/.local/bin/launchctl <<P
+#!/bin/bash
+echo "\$*" >> $W/launchctl.log
+label="\${2##*/}"
+[ ! -e $W/noscreen ] || exit 112
+case "\$1" in
+print) case "\$2" in gui/*/*) ;; *) exit 0 ;; esac; [ ! -e $W/stuck ] || exit 125; [ -e "$W/loaded.\$label" ] || exit 113 ;;
+bootout) [ -e $W/stuck ] || rm -f "$W/loaded.\$label" ;;
+bootstrap) touch "$W/loaded.\$(basename "\$3" .plist)" ;;
+esac
+P
+chmod +x $H/.local/bin/launchctl; mkdir -p $H/.t3/bin; printf '#!/bin/sh\nexit 0\n' > $H/.t3/bin/t3; chmod +x $H/.t3/bin/t3
 prof(){ HOME=$H PATH=$H/.local/bin:/usr/bin:/bin /bin/bash $W/aip; }
-cz apply --exclude=scripts --force && cz execute-template < $R/run_after_0036-account-profiles.sh.tmpl > $W/aip && mkdir -p $H/.claude && prof && echo mine >> $H/.account-profiles/acme/codex/config.toml && prof || { echo "RESULT: FAIL (chezmoi apply)"; exit 1; }
+cz apply --exclude=scripts --force && cz execute-template < $R/run_after_0036-account-profiles.sh.tmpl > $W/aip && mkdir -p $H/.claude && prof && echo mine >> $H/.account-profiles/acme/codex/config.toml && cp $W/launchctl.log $W/lc1 && prof || { echo "RESULT: FAIL (chezmoi apply)"; exit 1; }
 st_(){ env -i HOME=$H PATH=/usr/bin:/bin DOTFILES_PROFILE=$1 /bin/sh -c '. "$HOME/.config/dotfiles/env.sh"; echo "$DOTFILES_PROFILE_APPLIED"'; }; SG=$(st_ gravytrain); SB=$(st_ beta); SP=$(st_ personal); SA=$(st_ acme); SO=old.x
 sof(){ case $1 in gravytrain) echo $SG;; beta) echo $SB;; personal) echo $SP;; acme) echo $SA;; *) echo $SO;; esac; }
 { echo "== chezmoi apply"
   eq "second apply changes nothing" "$(cz status --exclude=scripts)" ""
-  eq "docs stay out of home" "$(ls $H | tr '\n' ' ')" "projects projects-acme projects-beta projects-gravytrain projects-other projects-personal "
+  eq "docs stay out of home" "$(ls $H | tr '\n' ' ')" "Library projects projects-acme projects-beta projects-gravytrain projects-other projects-personal "
   eq "every script has its own number" "$(ls $R | sed -nE 's/^run_[a-z_]*([0-9]{4})-.*/\1/p' | sort | uniq -d)" ""
   eq "update-all updates the normal T3 Code" "$(render $R dot_zshrc.tmpl --override-data '{"chezmoi":{"os":"linux","kernel":{"osrelease":"generic"}}}' | grep -c '^    env -u T3CODE_HOME t3 update')" 1
   eq "any provider's API key is dropped, in every shell" "$(cd $H/projects-acme; for s in zsh bash; do env -i HOME=$H PATH=/usr/bin:/bin BASH_ENV=$H/.bash_env DOTFILES_PROFILE_APPLIED=$SG OPENROUTER_API_KEY=x OPENCODE_API_KEY=x OPENAI_API_KEY=x MY_API_KEYS=mine "NOTE=a
@@ -46,10 +58,28 @@ FAKE_API_KEY=b" $s -c 'env | grep -c "^O.*_API_KEY="; echo $MY_API_KEYS'; done |
   mkdir -p $W/lin4/.config/x $W/lin4/.account-profiles/personal; ln -s ../../.config/x $W/lin4/.account-profiles/personal/gh
   has "a sign-in folder that is a link stops the apply" "$(HOME=$W/lin4 PATH=$H/.local/bin:/usr/bin:/bin /bin/bash $W/aip 2>&1; echo "rc=$?")" "personal/gh is a link, so profiles could share sign-ins. Make it a real folder, then apply again.
 rc=1"
+  A1=$H/Library/LaunchAgents
+  eq "one T3 agent per t3_port" "$(ls $A1 | tr '\n' ' ')" "dotfiles.t3.beta.plist dotfiles.t3.personal.plist "
+  eq "launchd accepts it" "$(plutil -lint -s $A1/*.plist 2>&1; /usr/libexec/PlistBuddy -c 'Print :ProgramArguments:1' $A1/dotfiles.t3.personal.plist)" personal
+  eq "started once, left alone on the next apply" "$(grep -c bootstrap $W/lc1) $(grep -c bootstrap $W/launchctl.log)" "2 2"
   eq "every profile has its folder, without a clone list too" "$([ -d $W/lin2/projects-acme ] || { mkdir $W/lin2; HOME=$W/lin2 PATH=$H/.local/bin:/usr/bin:/bin /bin/bash $W/aip; }; ls $W/lin2 | tr '\n' ' ')" "projects-acme projects-beta projects-personal "
   mkdir $W/lin3; ln -s /tmp $W/lin3/projects-personal
   has "a profile folder that is a link stops the apply" "$(HOME=$W/lin3 PATH=$H/.local/bin:/usr/bin:/bin /bin/bash $W/aip 2>&1; echo "rc=$?")" "must be a real folder, not a link or file. Correct that, then apply again.
 rc=1"
+  sed 's/t3_agent personal 3783/t3_agent personal 3784/' $W/aip > $W/aip3; HOME=$H PATH=$H/.local/bin:/usr/bin:/bin /bin/bash $W/aip3
+  eq "a new port restarts it" "$(grep -c 'bootstrap.*personal' $W/launchctl.log)" 2
+  sed '/t3_agent beta/d;s/sleep 0.5/:/' $W/aip > $W/aip2; touch $W/stuck
+  has "a new port for one that may not have stopped: said, and the old file stays" "$(HOME=$H PATH=$H/.local/bin:/usr/bin:/bin /bin/bash <(sed 's/t3_agent personal 3783/t3_agent personal 3785/;s/sleep 0.5/:/' $W/aip) 2>&1; echo "rc=$? $(grep -c 'port 3785' $A1/dotfiles.t3.personal.plist)")" "then apply again.
+rc=1 0"
+  has "one that may not have stopped keeps its file for the next apply" "$(HOME=$H PATH=$H/.local/bin:/usr/bin:/bin /bin/bash $W/aip2 2>&1; echo "rc=$? $(ls $A1 | grep -c beta)")" "then apply again.
+rc=1 1"; mv $W/stuck $W/unstuck; HOME=$H PATH=$H/.local/bin:/usr/bin:/bin /bin/bash $W/aip2
+  eq "an agent without a t3_port goes, its data stays" "$(ls $A1 | tr '\n' ' ')$(grep bootout $W/launchctl.log | tail -1 | sed 's#gui/[0-9]*/##') $([ -d $H/.account-profiles/beta/t3 ] && echo data)" "dotfiles.t3.personal.plist bootout dotfiles.t3.beta data"
+  mkdir -p $W/ssh/Library/LaunchAgents $W/ssh/.t3/bin; touch $W/noscreen $W/ssh/Library/LaunchAgents/dotfiles.t3.old.plist; cp $H/.t3/bin/t3 $W/ssh/.t3/bin/
+  sa(){ HOME=$W/ssh PATH=$H/.local/bin:/usr/bin:/bin /bin/bash $W/aip 2>&1; echo "rc=$?"; }
+  eq "applied over ssh, nobody at the screen: the files are ready for the next login" "$(sa)$(sa) $(ls $W/ssh/Library/LaunchAgents | tr '\n' ' ')" "rc=0rc=0 dotfiles.t3.beta.plist dotfiles.t3.personal.plist "
+  rm $W/noscreen
+  na(){ HOME=$W/noapp PATH=$H/.local/bin:/usr/bin:/bin /bin/bash $W/aip 2>&1; echo "rc=$? $(ls $W/noapp/Library/LaunchAgents 2>/dev/null | wc -l | tr -d ' ')"; }; mkdir -p $W/noapp/.t3/bin
+  eq "no agent before the T3 app was opened, and none after it is removed" "$(na) $(cp $H/.t3/bin/t3 $W/noapp/.t3/bin/; na) $(rm $W/noapp/.t3/bin/t3; na)" "rc=0 0 rc=0 2 rc=0 0"
   render $R run_after_0036-account-profiles.sh.tmpl --override-data '{"chezmoi":{"os":"linux","kernel":{"osrelease":"microsoft"}}}' > $W/aipl; mkdir $W/lin; HOME=$W/lin /bin/bash $W/aipl
   eq "on WSL: folders, no launchd" "$(ls $W/lin/.account-profiles | tr '\n' ' ')$(grep -c launchctl $W/aipl)" "acme beta personal 0"; } > $W/r0 2>&1
 cp $H/.local/bin/gh $W/gh.wrapper
@@ -68,7 +98,7 @@ P
 own(){ echo "@$1 ${2:-0} ${3:-main} AP/$1/claude AP/$1/codex AP/$1/antigravity 1 AP/$1/gh AP/$1/opencode/opencode.db AP/$1/t3"; }
 MAIN="@gravytrain 7 main - - - - - - -"; PERS="$(own personal)"; A="$(own acme)"; B="$(own beta 0 beta)"
 as(){ d=$H/.account-profiles/$1; echo "DOTFILES_PROFILE=$1 DOTFILES_PROFILE_APPLIED=$(sof $1) CLAUDE_CONFIG_DIR=$d/claude CODEX_HOME=$d/codex GEMINI_HOME=$d/antigravity AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 GH_CONFIG_DIR=$d/gh OPENCODE_DB=$d/opencode/opencode.db T3CODE_HOME=$d/t3"; }
-AS_MAIN="DOTFILES_PROFILE=gravytrain DOTFILES_PROFILE_APPLIED=$SG GH_TOKEN=x AWS_SECURITY_TOKEN=x OP_ACCOUNT=x"; AS_PERS="$(as personal)"; AS_ACME="$(as acme)"
+AS_MAIN="DOTFILES_PROFILE=gravytrain DOTFILES_PROFILE_APPLIED=$SG GH_TOKEN=x AWS_SECURITY_TOKEN=x OP_ACCOUNT=x"; AS_PERS="$(as personal)"; AS_ACME="$(as acme)"; PIN="DOTFILES_PROFILE_PIN=personal"
 E(){ env -i HOME=$H PATH=/usr/bin:/bin TERM=dumb USER=x BASH_ENV=$H/.bash_env "$@"; }
 # run in a pseudo-terminal; on a loaded machine `script` sometimes ends without any output, so try again then
 tty(){ for try in 1 2 3; do o="$(perl -e "alarm 60; exec @ARGV" script -q /dev/null "$@" | tr -d '\r\004\010' | sed 's/^\^D//')"; [ -z "$o" ] || break; done; printf '%s\n' "$o"; }
@@ -94,8 +124,10 @@ only c3 && (
   c "client with its own logins and 1Password account" "$B" $H/projects-beta/app "$ALL"; cd $H/projects-beta/app
   eq "its logins are its own" "$(E zsh -c 'echo $GH_TOKEN $BETA_TOKEN $AWS_ACCESS_KEY_ID $AWS_ACCOUNT_ID ${AWS_SESSION_TOKEN-none}${CODEARTIFACT_AUTH_TOKEN}')" "BETA BETA BETA 2 none" ) > $W/c3 2>&1 &
 only c4 && (
+  c "T3 environment: agents and terminals, whatever the folder" "$PERS" $H/projects/app "$ALL" $PIN $AS_PERS
+  c "the same if its variables were lost on the way" "$PERS" $H/projects-acme/app "$ALL" $PIN
   c "the normal T3 Code goes by folder" "$MAIN" $H/projects/app "$CHILD" __CFBundleIdentifier=com.t3tools.t3code TERM_PROGRAM=t3code T3CODE_CLI_PATH=x
-  c "T3 Code, in a personal project" "$PERS" $H/projects-personal/app "zsh bash" T3CODE_CLI_PATH=x ) > $W/c4 2>&1 &
+  c "the same, in a personal project" "$PERS" $H/projects-personal/app "zsh bash" T3CODE_CLI_PATH=x ) > $W/c4 2>&1 &
 only c5 && (
   c "personal agent's shells elsewhere" "$PERS" /tmp "$CHILD" $AS_PERS
   c "personal agent's shells in the default and a client's folder" "$PERS" $H/projects/app "zsh bash" $AS_PERS
@@ -104,7 +136,7 @@ only c5 && (
 only c7 && (
   c "new terminal, personal folder, default parent" "$PERS" $H/projects-personal/app "$TERMS" $AS_MAIN
   c "new terminal, default folder, personal parent" "$MAIN" $H/projects/app "$TERMS" $AS_PERS CODEX_HOME=/mine GH_CONFIG_DIR=/mine
- ) > $W/c7 2>&1 &
+  c "unknown pinned name is ignored" "$MAIN" $H/projects/app "zsh terminal" DOTFILES_PROFILE_PIN=oops ) > $W/c7 2>&1 &
 only c8 && (
   c "an app's own folders are left alone" "@gravytrain 7 main /x /x /x 1 - - -" $H/projects/app "zsh bash" GEMINI_HOME=/x CLAUDE_CONFIG_DIR=/x CODEX_HOME=/x AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1
   c "but not another profile's" "$MAIN" $H/projects/app "zsh bash" $(as personal | sed 's/DOTFILES[A-Z_]*=[^ ]* //g')
@@ -142,8 +174,8 @@ only d2 && (
   eq "such an app's shells go by folder" "$(app projects/app) $(app projects-personal/app)" "$MAIN $PERS"
   printf '#!/bin/bash\ncd ~/projects-personal/app && exec /bin/bash %s/probe\n' $W > $H/.local/bin/wclaude; chmod +x $H/.local/bin/wclaude; cd $H/projects/app
   eq "agent from a default terminal keeps its account in a personal folder" "$(T zsh -i -c wclaude | grep '^@')" "$MAIN"
-  printf '#!/bin/sh\n. %s/probe\necho "@$(env | grep -cE "^(T3CODE_|TERM_PROGRAM=)")"\n' $W > $H/.local/bin/open; chmod +x $H/.local/bin/open; cd $H/projects-personal/app; O="@none 0 none - - - - - - -|@0|"
-  eq "'open' starts an app clean: from a personal terminal, from one inside T3 Code, with folders set by hand" "$(T zsh -i -c "open x" | grep '^@' | tr '\n' '|')$(T TERM_PROGRAM=t3code T3CODE_CLI_PATH=x zsh -i -c "open x" | grep '^@' | tr '\n' '|')$(cd $H/projects/app; T zsh -i -c 'export CODEX_HOME=/mine; open x' | grep '^@' | tr '\n' '|')" "$O$O$O" ) > $W/d2 2>&1 &
+  printf '#!/bin/sh\n. %s/probe\necho "@pin=${DOTFILES_PROFILE_PIN-none} $(env | grep -cE "^(T3CODE_|TERM_PROGRAM=)")"\n' $W > $H/.local/bin/open; chmod +x $H/.local/bin/open; cd $H/projects-personal/app; O="@none 0 none - - - - - - -|@pin=none 0|"
+  eq "'open' starts an app clean: from a personal terminal, from a personal T3 environment, with folders set by hand" "$(T zsh -i -c "open x" | grep '^@' | tr '\n' '|')$(T $PIN TERM_PROGRAM=t3code T3CODE_CLI_PATH=x zsh -i -c "open x" | grep '^@' | tr '\n' '|')$(cd $H/projects/app; T zsh -i -c 'export CODEX_HOME=/mine; open x' | grep '^@' | tr '\n' '|')" "$O$O$O" ) > $W/d2 2>&1 &
 only o1 && (
   echo "== opencode"; cp -Rp $H $W/home6; H=$W/home6; mkdir $H/realbin; printf '#!/bin/sh\necho "@${OPENCODE_DB-none} $*" | sed "s#$HOME/.account-profiles#AP#"\n' > $H/realbin/opencode; chmod +x $H/realbin/opencode; cp $W/gh.wrapper $H/.local/bin/gh; sed -i "" 's#^for dir in $PATH .*; do#&\
   case "$dir" in /opt/homebrew/*|/usr/local/*) continue ;; esac#' $H/.local/bin/{opencode,gh} # env.sh puts the real Homebrew first
@@ -188,6 +220,16 @@ only o1 && (
   has "gh in a Git hook of an IDE with the default logins, in a personal repository: that profile's sign-in" "$(cd $H/projects-personal/app; printf '#!/bin/sh\necho "@${GH_TOKEN-none} ${GH_CONFIG_DIR##*/.account-profiles/}"\n' > $H/realbin/gh; env -i HOME=$H PATH=$H/realbin:/usr/bin:/bin DOTFILES_PROFILE_APPLIED=$SG GH_TOKEN=FAKE /bin/sh -c '~/.local/bin/gh pr list')" "@none personal/gh"
   eq "not installed" "$(E bash -c '~/.local/bin/opencode x' 2>&1; echo $?)" "opencode: not installed (see brew-packages.txt)
 127" ) > $W/o1 2>&1 &
+only t1 && (
+  echo "== t3-profile"; cp -Rp $H $W/home7; H=$W/home7; printf '#!/bin/bash\n. %s/probe; echo "@$* in ${PWD##*/} ${T3CODE_CLI_PATH-none} pin=$DOTFILES_PROFILE_PIN" | sed "s#$HOME/.account-profiles#AP#"; cd ~/projects/app; for s in zsh bash; do $s %s/probe; done\n' $W $W > $H/.t3/bin/t3; PERS="$(own personal)"
+  S="$PERS|@serve --base-dir AP/personal/t3 --host 127.0.0.1 --port 3783 in projects-personal none pin=personal|$PERS|$PERS|"; tp(){ E "$@" 2>&1 | tr '\n' '|'; }; cd $H/projects/app
+  eq "as launchd starts it" "$(cd /; env -i HOME=$H PATH=/usr/bin:/bin /bin/bash $H/.local/bin/t3-profile personal 2>&1 | tr '\n' '|')" "$S"
+  eq "from a default agent, a client's agent and inside T3 Code" "$(tp $AS_MAIN bash $H/.local/bin/t3-profile personal)$(tp $AS_ACME bash $H/.local/bin/t3-profile personal)$(tp T3CODE_CLI_PATH=x T3CODE_HOME=/x bash $H/.local/bin/t3-profile personal)" "$S$S$S"
+  eq "from a personal shell with other folders and keys set by hand" "$(tp $AS_PERS CODEX_HOME=/x GH_CONFIG_DIR=/x GH_TOKEN=x bash $H/.local/bin/t3-profile personal)" "$S"
+  has "pairing" "$(tp bash $H/.local/bin/t3-profile personal pair)" "|@pair --base-dir AP/personal/t3 in"
+  has "a profile without a port" "$(tp bash $H/.local/bin/t3-profile acme)" "profiles with a t3_port: beta personal"; echo 'export DOTFILES_PROFILE=gravytrain' > $W/old.sh; cp $H/.config/dotfiles/env.sh $W/new.sh; cp $W/old.sh $H/.config/dotfiles/env.sh
+  has "an env.sh without profiles: does not start" "$(tp bash $H/.local/bin/t3-profile personal)" "not starting T3 Code with other accounts"; cp $W/new.sh $H/.config/dotfiles/env.sh; mv $H/.t3/bin/t3 $H/x
+  has "no T3 Code" "$(tp bash $H/.local/bin/t3-profile personal)" "not installed" ) > $W/t1 2>&1 &
 only l1 && (
   echo "== logins per profile"; cp -Rp $H $W/home8; H=$W/home8; rm -f $H/.cache/*-*
   cat > $W/login.in <<'P'
@@ -210,13 +252,13 @@ P
   cp -R $R $W/v3; rm $W/v3/dot_config/dotfiles/{op-env-vars-beta,git-repos-personal}.txt; render $W/v3 dot_config/dotfiles/env.sh.tmpl > $W/v3.sh
   eq "a list deleted from the repo is not used, though its copy in the home folder stays" "$(cd $H/projects-beta; env -i HOME=$H PATH=/usr/bin:/bin /bin/sh -c ". $W/v3.sh; echo \${BETA_TOKEN-none}") $(render $W/v3 run_onchange_0018-clone-git-repos.sh.tmpl | grep -c 'clone_list.*personal')" "none 0"
   echo FAKE > $H/.cache/codeartifact-token-gravytrain-gravytrain-$SG; echo 'export GH_TOKEN=FAKE' > $H/.cache/op-env-cache-$SG; V='echo "${GH_TOKEN:-none} ${AWS_ACCESS_KEY_ID:-none} ${CODEARTIFACT_AUTH_TOKEN:-none}"'; o="$(cd $H/projects; E zsh -c "$V")"; touch $H/.config/dotfiles/env.sh; o="$o|$(cd $H/projects; E zsh -c "$V")"
-  cp -R $R $W/v4; sed 's/aws_profile: beta-aws/aws_profile: kgm/' $R/.chezmoidata/dotfiles.yaml > $W/v4/.chezmoidata/dotfiles.yaml; render $W/v4 dot_config/dotfiles/env.sh.tmpl > $H/.config/dotfiles/env.sh
+  cp -R $R $W/v4; sed 's/aws_profile: beta-aws/aws_profile: kgm/;s/t3_port: 3999/t3_port: 3998/' $R/.chezmoidata/dotfiles.yaml > $W/v4/.chezmoidata/dotfiles.yaml; render $W/v4 dot_config/dotfiles/env.sh.tmpl > $H/.config/dotfiles/env.sh
   eq "logins survive an update of env.sh, but not a change of accounts" "$o|$(cd $H/projects; E zsh -c "$V")" "FAKE key-gravytrain FAKE|FAKE key-gravytrain FAKE|none none none"
   echo x > $H/.cache/op-env-cache; echo x > $H/.cache/op-env-cache-backup-notes; echo x > $H/.cache/aws-login-cache.log; echo x > $H/.cache/op-env-cache-$(st_ personal); HOME=$H PATH=$H/.local/bin:/usr/bin:/bin /bin/bash $W/aip
   eq "the next apply deletes those" "$(ls $H/.cache | grep -c "login-cache\|op-env\|codeart") $(ls $H/.cache | grep -c op-env-cache-personal)" "3 1"
-  sed 's/aws_profile: beta-aws/&/;s/git_owner: AW-Commerce, //;s/^    acme: {}/&\
+  sed 's/aws_profile: beta-aws/&/;s/t3_port: 3999/t3_port: 3998/;s/git_owner: AW-Commerce, //;s/^    acme: {}/&\
     newone: {}/' $R/.chezmoidata/dotfiles.yaml > $W/v4/.chezmoidata/dotfiles.yaml; render $W/v4 dot_config/dotfiles/env.sh.tmpl > $H/.config/dotfiles/env.sh
-  eq "a Git owner or new empty profile changes nothing for logins" "$(st_ gravytrain) $(st_ beta)" "$SG $SB"
+  eq "a T3 port, Git owner or new empty profile changes nothing for logins" "$(st_ gravytrain) $(st_ beta)" "$SG $SB"
   eq "separate caches" "$(grep '^@file' $W/login.out | grep login\\\|op-env | cut -c7- | sed "s/\.[0-9a-f]*\$//" | tr '\n' ' ')" "aws-login-cache-beta aws-login-cache-gravytrain aws-login-cache-personal op-env-cache-beta op-env-cache-gravytrain "
   eq "another profile's AWS login is refused" "$(grep -c "belongs to the '.*' profile and this is a '" $W/login.out)" 4
   eq "nothing to log in to is said, not an error" "$(grep -c "has no 1Password entries and no aws_profile" $W/login.out)" 1
@@ -292,6 +334,7 @@ only g2 && (
   cd $H; T zsh -i -c ". $W/in3" > $W/out3 2>&1
   eq "one terminal through all profiles" "$(grep '^@' $W/out3 | tr '\n' '|')" "$MAIN|$A|$B|$PERS|$A|$MAIN|"
   eq "a key set in a client folder does not follow" "$(grep -c "^left=none" $W/out3)" 1
+  eq "a terminal in a T3 environment keeps its profile on cd" "$(T $PIN zsh -i -c "cd ~/projects/app; . $W/probe; zsh -i -c 'cd ~/projects-beta; . $W/probe'" | grep '^@\|switched' | tr '\n' '|')" "$PERS|$PERS|"
   AG="perl -e 'chdir shift; exec @ARGV' ~/projects/app zsh $W/probe"; mkdir -p $H/projects-personal/app/sub; cd $H/projects-personal/app
   eq "an agent keeps its account after a cd inside the profile" "$(T zsh -i -c "cd sub; $AG" | grep '^@')" "$PERS"
   DB="PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"; de(){ mkdir -p $H/projects/envrc; echo 'export GH_TOKEN=project EXTRA=project' > $H/projects/envrc/.envrc; (cd $H/projects/envrc && E $DB direnv allow . 2>/dev/null)
@@ -308,7 +351,7 @@ only g2 && (
  ) > $W/g2 2>&1 &
 only g3 && (
   bad(){ mkdir -p $W/bad.$2; cp -R $R/. $W/bad.$2; sed "$1" $R/.chezmoidata/dotfiles.yaml > $W/bad.$2/.chezmoidata/dotfiles.yaml; cmp -s $R/.chezmoidata/dotfiles.yaml $W/bad.$2/.chezmoidata/dotfiles.yaml && echo UNCHANGED; render $W/bad.$2 dot_config/dotfiles/env.sh.tmpl 2>&1 >/dev/null | grep -c "$3"; }
-  eq "mistakes in the list stop the apply" "$(bad 's/^  default: gravytrain/  default: nope/' 1 'not in profiles.list') $(bad 's/git_owner: AW-Commerce/git_owner: nope/' 2 'not in git.ssh_accounts') $(bad 's/^    acme:/    Acme:/' 3 'use lower-case') $(bad 's/^    acme: {}/    acme:/' 4 'must be a map') $(bad 's/^    acme: {}/    acme: {logins: true}/' 5 'not a known setting') $(bad 's/^    acme: {}/    acme: {aws_profile: gravytrain}/' 7 'is in both') $(bad 's/, op_vault_id: BETAVAULT//' 10 'together, or neither') $(bad 's/^  default: gravytrain/  other: {}\n&/' 11 'belong under profiles.list') $(bad 's/^      aws_profile: gravytrain/&\n      git_owner: nemiseph/' 12 'the default profile uses') $(bad 's/op_account_id: BETAACC/op_account_id: "a b"/' 13 'not a valid value') $(bad 's/env: KGM_CODEARTIFACT_AUTH_TOKEN/env: KGM_TOKEN/' 14 'must end in')" "1 1 1 1 1 1 1 1 1 1 1" ) > $W/g3 2>&1 &
+  eq "mistakes in the list stop the apply" "$(bad 's/^  default: gravytrain/  default: nope/' 1 'not in profiles.list') $(bad 's/git_owner: AW-Commerce/git_owner: nope/' 2 'not in git.ssh_accounts') $(bad 's/^    acme:/    Acme:/' 3 'use lower-case') $(bad 's/^    acme: {}/    acme:/' 4 'must be a map') $(bad 's/^    acme: {}/    acme: {logins: true}/' 5 'not a known setting') $(bad 's/^    acme: {}/    acme: {t3_port: 3999}/' 6 'is in both') $(bad 's/^    acme: {}/    acme: {aws_profile: gravytrain}/' 7 'is in both') $(bad 's/t3_port: 3999/t3_port: 3773/' 8 'must be a port') $(bad 's/t3_port: 3999/t3_port: 99999/' 9 'must be a port') $(bad 's/, op_vault_id: BETAVAULT//' 10 'together, or neither') $(bad 's/^  default: gravytrain/  other: {}\n&/' 11 'belong under profiles.list') $(bad 's/^      aws_profile: gravytrain/&\n      t3_port: 4000/' 12 'the default profile uses') $(bad 's/op_account_id: BETAACC/op_account_id: "a b"/' 13 'not a valid value') $(bad 's/env: KGM_CODEARTIFACT_AUTH_TOKEN/env: KGM_TOKEN/' 14 'must end in')" "1 1 1 1 1 1 1 1 1 1 1 1 1 1" ) > $W/g3 2>&1 &
 only g5 && (
   echo "== AWS keys in ~/.aws/credentials"; cp -Rp $H $W/homea; H=$W/homea; printf 'echo "@$DOTFILES_PROFILE ${AWS_SHARED_CREDENTIALS_FILE-normal}"; [ "${AWS_SHARED_CREDENTIALS_FILE-}" = "${AWS_CREDENTIAL_PROFILES_FILE-}" ] || echo "@differ"\n' > $W/aw
   eq "only the default profile falls back to them" "$(cd $H/projects/app; T zsh -i -c ". $W/aw; cd ~/projects-personal; . $W/aw; bash $W/aw; cd ~/projects; . $W/aw" | grep '^@' | sed "s#$H/##" | tr '\n' '|')$(cd $H/projects/app; E AWS_SHARED_CREDENTIALS_FILE=$H/.account-profiles/personal/aws/credentials AWS_CREDENTIAL_PROFILES_FILE=$H/.account-profiles/personal/aws/credentials zsh $W/aw)" "@gravytrain normal|@personal .account-profiles/personal/aws/credentials|@personal .account-profiles/personal/aws/credentials|@gravytrain normal|@gravytrain normal" ) > $W/g5 2>&1 &
@@ -366,5 +409,5 @@ rc=0"
   eq "history shared with a folder elsewhere, sessions or only a memory: left alone" "$(mv_ $H/projects gravytrain --go | grep -c 'left alone, it belongs to a folder elsewhere too: .*Projects-personal-\(site\|memo\)$')" 2
   eq "a folder with a capital: its history comes along" "$(ls $H | tr '\n' ' ')$(names $hist)" "Projects projects-gravytrain projects-personal x Projects-personal-memo Projects-personal-site projects-gravytrain-app "
 ) > $W/m1 2>&1 &
-wait; { cat $W/r0; echo "== which account each shell gets"; cat $W/c? $W/d1; echo "== agents and apps"; cat $W/d2 $W/o1 $W/l1 $W/k1 $W/m1 $W/e1 $W/g? $W/f1; } 2>/dev/null | tee $W/all
-if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 163 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi
+wait; { cat $W/r0; echo "== which account each shell gets"; cat $W/c? $W/d1; echo "== agents and apps"; cat $W/d2 $W/o1 $W/t1 $W/l1 $W/k1 $W/m1 $W/e1 $W/g? $W/f1; } 2>/dev/null | tee $W/all
+if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 183 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi
