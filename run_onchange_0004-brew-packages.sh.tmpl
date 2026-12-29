@@ -25,7 +25,9 @@ while read -r pkg marker; do
   # detection. macOS keeps using the tap below, where the formula is correct.
   [ "$pkg" = "jetbrains/junie/junie" ] && continue
 {{- end }}
-  if ! brew install "$pkg"; then
+  # </dev/null: this loop's stdin is the manifest, and an install can read it
+  # (the codex cask's does), silently skipping every package after it.
+  if ! brew install "$pkg" </dev/null; then
     echo "brew install $pkg failed — continuing with the rest of the list" >&2
     failures=$((failures + 1))
     continue
@@ -34,7 +36,7 @@ while read -r pkg marker; do
   # `[force-link]` opts a keg-only formula (see brew-packages.txt's header
   # comment) into `brew link --force` so its binaries reach PATH.
   if [ "$marker" = "[force-link]" ]; then
-    brew link --force "$pkg" || echo "brew link --force $pkg failed — its binaries may not be on PATH" >&2
+    brew link --force "$pkg" </dev/null || echo "brew link --force $pkg failed — its binaries may not be on PATH" >&2
   fi
 {{- end }}
 done < "$HOME/.config/dotfiles/brew-packages.txt"

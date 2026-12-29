@@ -181,6 +181,10 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
    installs it there instead via JetBrains' own `install.sh`, which does
    real per-OS detection. macOS is unaffected and keeps using the formula.
 
+   Each `brew install` runs with stdin from `/dev/null`: the loop's own stdin
+   is the manifest, and installing the `codex` cask reads it, which used to
+   skip every package listed after it without an error.
+
    **AI coding CLIs.** `claude-code@latest`, `codex`, `antigravity-cli` and
    OpenCode's own tap are listed here too, for macOS and WSL alike; see
    item 33.
