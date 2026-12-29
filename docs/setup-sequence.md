@@ -550,6 +550,9 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       as a declined 1Password prompt, and re-running it would prompt twice.
       The probe costs ~0.3s per call; the real command still runs exactly
       once, even if every probe failed, so its own error is never hidden.
+      The probe reads from `/dev/null`: a Windows process drains any stdin
+      it inherits, which would otherwise swallow the template `op-login`
+      pipes to `op inject`.
 
       Being a real Windows process cuts both ways: `aws-vault exec
       <profile> -- aws ...` spawns that `aws` child command via a native

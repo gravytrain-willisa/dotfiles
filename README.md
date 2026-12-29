@@ -1102,6 +1102,7 @@ error messages you might hit.
 ### SSH routing checks
 
 Run `bash tests/test-git-routing.sh`, `bash tests/test-wsl-ssh.sh`,
+`bash tests/test-wsl-exe-wrappers.sh`,
 `bash tests/test-clean-shells.sh`, `bash tests/test-windows-git.sh`, and
 `bash tests/test-windows-tools.sh` (native Windows install scripts, run with
 `-DryRun` so nothing is installed) with
