@@ -397,7 +397,9 @@ if [ -f /mnt/c/Windows/System32/curl.exe ]; then
   expect "$move_out" "DRYRUN: $move_root_win\\nodejs\\v26.3.1\\npm.cmd uninstall -g --prefix $move_root_win\\nodejs\\v26.3.1 @anthropic-ai/claude-code"
   expect "$move_out" "DRYRUN: $move_root_win\\nodejs\\v24.11.0\\npm.cmd uninstall -g --prefix $move_root_win\\nodejs\\v24.11.0 @openai/codex"
   test "$(printf '%s\n' "$move_out" | grep -c 'npm.cmd uninstall')" = 2 || fail "0035 planned other removals: $move_out"
-  expect "$move_out" "DRYRUN: delete $(native_path "$move_local/Author Software/nvm/.nodejs/claude.exe")"
+  expect "$move_out" "DRYRUN: $(native_path "$move_local/Author Software/nvm/utils")\\sync.exe reshim"
+  # nvm locks its shims against the user and removes them itself.
+  case "$move_out" in *'DRYRUN: delete'*) fail "0035 tried to delete an nvm shim: $move_out" ;; esac
 
   # codex.cmd finds the zip's exe by pattern, and passes arguments and the
   # exit code through.
