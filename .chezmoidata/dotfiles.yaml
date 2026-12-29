@@ -36,6 +36,10 @@ aws:
 # your user can create without admin (Windows allows that at C:\ by default).
 windows:
   tools_root: 'C:\dev-tools'
+  # The WSL distribution native Windows mode installs (run_onchange_after_0032)
+  # when it isn't already there: `wsl --list --online` shows the names. Keep
+  # it matching the distro you already use, or a second one is installed.
+  wsl_distro: Ubuntu-26.04
 
 # Windows-native AWS/1Password CLIs installed via winget — the single list
 # read by run_once_0015-install-aws-vault.sh.tmpl (WSL, through interop),
@@ -58,6 +62,38 @@ winget:
     - id: AgileBits.1Password.CLI
       exe: op.exe
       name: 1Password CLI
+
+# Desktop (GUI) apps, installed by run_onchange_after_0031-desktop-apps
+# (macOS through Homebrew casks; WSL through winget.exe) and
+# run_onchange_after_0032-windows-desktop-apps (native Windows, winget).
+# `cask` is the Homebrew cask, `winget` the winget ID; leave either out (or
+# empty) and that platform skips the app. Installed in list order (WSL
+# before Docker Desktop, which needs it). Apps already present are skipped,
+# however they were installed. Additive-only like the manifests: removing an
+# entry never uninstalls anything. Both update-alls `winget upgrade` the
+# winget IDs; on macOS these apps update themselves (brew leaves
+# self-updating casks alone).
+#
+# Use the standard winget ID / Homebrew cask, never a Microsoft Store
+# (winget's msstore source, 9N.../XP... IDs) or Mac App Store (mas) one: the
+# stores are expected to be locked down by an Intune policy. An app already
+# installed from a store isn't seen under the standard ID, so a second copy
+# gets installed: uninstall the store copy first.
+desktop_apps:
+  - name: WSL
+    winget: Microsoft.WSL
+  - name: Docker Desktop
+    cask: docker-desktop
+    winget: Docker.DockerDesktop
+  - name: 1Password
+    cask: 1password
+    winget: AgileBits.1Password
+  - name: JetBrains Toolbox
+    cask: jetbrains-toolbox
+    winget: JetBrains.Toolbox
+  - name: VS Code
+    cask: visual-studio-code
+    winget: Microsoft.VisualStudioCode
 
 # How long `op-login` and `aws-login` caches and `ssh-login` keys are kept
 # before the next login re-queries 1Password (see
