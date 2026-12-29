@@ -1104,7 +1104,7 @@ Credential/ secret management:
   dotfiles-env-status               Read-only, non-interactive: report op/aws caches and SSH agent mode.
 
 Updates/maintenance:
-  update-all                        Update chezmoi, Homebrew/Linuxbrew, apt (Linux/ WSL only), SDKMAN, Node patch versions, npm globals, the winget-installed Windows CLIs and desktop apps (WSL only), and the JRebel agent (WSL only).
+  update-all                        Update chezmoi, Homebrew/Linuxbrew, apt (Linux/ WSL only), SDKMAN, Node patch versions, npm globals, the winget-installed Windows CLIs and desktop apps (WSL only; on macOS the desktop apps update themselves), and the JRebel agent (WSL only).
   update-jrebel                     Update just the JRebel agent (WSL only).
   update-node [--all]               Install the newest patch of the default Node version (--all: every version in nvm-versions.txt), carrying over npm globals and pinning `nvm alias default` to it.
   update-python [--all]             Refresh pyenv, install the newest patch of the default Python version (--all: every line in pyenv-versions.txt), upgrade pip, point `pyenv global` at it and upgrade the pip-packages.txt packages.
