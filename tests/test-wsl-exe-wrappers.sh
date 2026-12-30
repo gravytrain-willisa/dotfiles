@@ -25,6 +25,9 @@ EXE
 chmod +x "$tmp/bin/op.exe"
 cp "$tmp/bin/op.exe" "$tmp/bin/aws-vault.exe"
 export PATH="$tmp/bin:/usr/bin:/bin"
+export HOME="$tmp" # the wrappers ask env.sh for the profile
+mkdir -p "$tmp/.config/dotfiles"
+echo 'DOTFILES_PROFILE_APPLIED=gravytrain.x' > "$tmp/.config/dotfiles/env.sh"
 override='{"chezmoi":{"os":"linux","kernel":{"osrelease":"microsoft"}}}'
 input="$(printf 'A=op://Some Vault/Item/field\nB=op://Private/Item/field')"
 for tool in op aws-vault; do

@@ -470,7 +470,8 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     return this shell to direct 1Password access. Independent shells remain in
     direct mode unless explicitly opted in. The manifest resolves through the
     work 1Password account, so local-agent mode supports work Git repositories
-    only, not the personal account.
+    only: `ssh-login` refuses in another account profile, and a shell that
+    changes to one goes back to direct mode.
 
     **WSL SSH interop.** `~/.local/bin/ssh` is a real executable, reached by
     PATH-based calls in loaded shells and scripts, that delegates to Windows
@@ -596,8 +597,8 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       `dot_zshrc.tmpl` can just `export` these directly — no forwarding
       problem to work around. `AWS_VAULT_BACKEND` is exported unconditionally;
       `AWS_VAULT_OP_VAULT_ID`/`AWS_VAULT_OP_DESKTOP_ACCOUNT_ID` are exported
-      only when `1password.op_vault_id`/`1password.op_account_id` are set in
-      `.chezmoidata/dotfiles.yaml` (find the values as described below, then
+      only when the account profile, or else the default one, has an
+      `op_vault_id`/`op_account_id` in `.chezmoidata/dotfiles.yaml` (find the values as described below, then
       `chezmoi apply` and open a new terminal — same "stale environment"
       caveat as the Windows case).
     - **WSL**: env vars exported in `dot_zshrc.tmpl` do NOT reach
@@ -674,11 +675,13 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     op vault list
     op account list --format=json   # use account_uuid, not user_uuid
     ```
-    Put both in `.chezmoidata/dotfiles.yaml`:
+    Put both under the default profile in `.chezmoidata/dotfiles.yaml`:
     ```yaml
-    aws:
-      op_vault_id: "<uuid-from-vault-list>"
-      op_account_id: "<account_uuid-from-json>"
+    profiles:
+      list:
+        gravytrain:
+          op_vault_id: <uuid-from-vault-list>
+          op_account_id: <account_uuid-from-json>
     ```
     then `chezmoi apply` and open a new terminal — a `chezmoi apply` in the
     same window doesn't refresh the current shell's environment either.
@@ -692,7 +695,18 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     default `--account`) for every shell; on WSL the `~/.local/bin/op`
     wrapper (`executable_op.tmpl`) sets it and lists it in `WSLENV` so it
     reaches `op.exe` (WSL forwards nothing otherwise). An `OP_ACCOUNT` already set by the caller wins
-    over the config value in the wrapper. Blank `op_account_id` = no pinning.
+    over the config value in the wrapper. Without an
+    `op_account_id` in the profile or the default one there is no pinning.
+
+    Another account profile can have its own `op_account_id` and `op_vault_id`
+    ([account-profiles.md](account-profiles.md)). On WSL the Windows variables
+    above stay the default profile's; for such a profile the `aws-vault`
+    wrapper passes `--op-desktop-account-id` and `--op-vault-id`, which win
+    over them. Flags rather than `WSLENV`, because it isn't documented whether
+    that overrides a Windows variable of the same name. Both wrappers ask
+    `env.sh` which profile applies (`op` only if `OP_ACCOUNT` isn't set), also
+    when an IDE starts them without any environment, and refuse to run if it
+    can't tell: the fallback would be the work account.
 
     After setting all three (**new terminal window required**), the first
     `aws-vault` command that touches 1Password (e.g. `aws-vault add

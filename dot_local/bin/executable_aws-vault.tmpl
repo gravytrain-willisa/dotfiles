@@ -9,10 +9,22 @@
 # Authenticode check (see run_once_0015-install-aws-vault.sh.tmpl). The
 # backend/vault settings it needs are persistent Windows user env vars, not
 # anything exported here (WSL doesn't forward env vars to Windows processes).
+# Those name the default profile's 1Password account and vault; a profile with its own
+# gets them as flags, which win over the variables.
 if ! command -v aws-vault.exe >/dev/null 2>&1; then
   echo "aws-vault: aws-vault.exe not found on PATH (is Windows interop enabled, and is it installed via winget?)" >&2
   exit 127
 fi
 {{ template "wsl-exe-launch-retry.sh.tmpl" . }}
 _wsl_exe_wait_ready aws-vault.exe
+# In a subshell, without the inherited stamp: only a fresh answer from env.sh counts.
+profile="$(unset DOTFILES_PROFILE_APPLIED; . "$HOME/.config/dotfiles/env.sh" </dev/null >/dev/null && echo "${DOTFILES_PROFILE_APPLIED:-}")"
+case "${profile%.*}" in
+{{- range $name, $x := .profiles.list }}
+"{{ $name }}") {{ if and (ne $name $.profiles.default) (hasKey $x "op_account_id") }}set -- --op-desktop-account-id="{{ $x.op_account_id }}" --op-vault-id="{{ $x.op_vault_id }}" "$@" {{ end }};;
+{{- end }}
+*)
+  echo "aws-vault: can't tell the account profile, because ~/.config/dotfiles/env.sh is missing or broken. Run 'chezmoi apply'." >&2
+  exit 1 ;;
+esac
 exec aws-vault.exe "$@"

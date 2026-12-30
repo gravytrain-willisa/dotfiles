@@ -329,6 +329,10 @@ autoload -Uz add-zsh-hook
 add-zsh-hook precmd _ssh_select_agent
 
 ssh-login() {
+  if [ "${DOTFILES_PROFILE:-{{ .profiles.default }}}" != "{{ .profiles.default }}" ]; then
+    echo "ssh-login: only for the '{{ .profiles.default }}' profile, whose keys ssh-keys.txt lists. Git in '$DOTFILES_PROFILE' uses the 1Password agent directly." >&2
+    return 1
+  fi
   local refresh=0
   case "$1" in --refresh|-f) refresh=1 ;; esac
   local manifest="$HOME/.config/dotfiles/ssh-keys.txt"
@@ -1147,8 +1151,8 @@ Credential/ secret management:
   aws-login [--refresh] <profile>   Export AWS credentials for <profile> (12h); also refreshes CodeArtifact + ECR auth. Reused from cache across shells (see credential_cache_hours); --refresh re-authorizes.
   aws-login-gravytrain              Alias for `aws-login gravytrain`.
   aws-logout                        Clear the AWS credentials from this shell and the login cache.
-  op-login [--refresh]              Export 1Password-backed env vars (op-env-vars.txt) into this shell. Cached across shells (see credential_cache_hours); --refresh re-queries.
-  ssh-login [--refresh]             Opt this shell into a temporary local-agent cache for tools that need Linux OpenSSH.
+  op-login [--refresh]              Export 1Password-backed env vars (this profile's op-env-vars list) into this shell. Cached across shells (see credential_cache_hours); --refresh re-queries.
+  ssh-login [--refresh]             Opt this shell into a temporary local-agent cache for tools that need Linux OpenSSH. Default profile only.
 {{- if and (hasKey .git "sign_commits") .git.sign_commits }}
   git-signing-key-refresh           Verify configured signing fingerprints against the SSH agent and rebuild allowed_signers.
 {{- end }}

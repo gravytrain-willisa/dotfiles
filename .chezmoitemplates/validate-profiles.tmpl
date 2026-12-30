@@ -17,7 +17,7 @@
   {{- range $key, $value := $profile -}}
     {{- if not (has $key (list "aws_profile" "git_owner" "t3_port" "op_account_id" "op_vault_id")) -}}{{- fail (printf "profiles.list.%s.%s is not a known setting" $name $key) -}}{{- end -}}
     {{- if not (regexMatch "^[A-Za-z0-9][A-Za-z0-9._-]*$" (toString $value)) -}}{{- fail (printf "profiles.list.%s.%s: %q is not a valid value" $name $key (toString $value)) -}}{{- end -}}
-    {{- if and (eq $name $p.default) (ne $key "aws_profile") -}}{{- fail (printf "profiles.list.%s.%s: the default profile uses git.default_ssh_owner, 1password and the normal T3 Code" $name $key) -}}{{- end -}}
+    {{- if and (eq $name $p.default) (has $key (list "git_owner" "t3_port")) -}}{{- fail (printf "profiles.list.%s.%s: the default profile uses git.default_ssh_owner and the normal T3 Code" $name $key) -}}{{- end -}}
     {{- if has $key (list "aws_profile" "t3_port") -}}
       {{- $id := printf "%s %s" $key (toString $value) -}}
       {{- if hasKey $used $id -}}{{- fail (printf "profiles: %s is in both %s and %s" $id (get $used $id) $name) -}}{{- end -}}
