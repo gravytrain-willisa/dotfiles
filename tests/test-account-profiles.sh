@@ -401,6 +401,12 @@ only g4 && (
 @list"
   eq "and op uses the folder's account" "$(bare projects-beta $W/wsl/op; bare projects $W/wsl/op | sed "s/$(echo $IDS_MAIN | cut -c1-26)/main/")" "@BETAACC OP_ACCOUNT
 @main OP_ACCOUNT"
+  sts(){ rm -rf $W/rs; cp -R $R $W/rs; sed -i '' "$1" $W/rs/.chezmoidata/dotfiles.yaml; render $W/rs dot_config/dotfiles/env.sh.tmpl | sed -n 's/^ *_stamp="\([^"]*\)".*/\1/p'; }
+  changed(){ sts "$1" | sort > $W/st1; comm -13 $W/st0 $W/st1 | cut -d. -f1 | tr '\n' ' '; }; sts '' | sort > $W/st0
+  M1="$(echo $IDS_MAIN | cut -c1-26)"; M2="$(echo $IDS_MAIN | cut -c53-)"
+  eq "another default account or vault retires the logins of exactly the profiles that use it" "$(wc -l < $W/st0 | tr -d ' ') $(changed "s/$M1/NEWACC/")| $(changed "s/$M2/NEWVAULT/")| $(changed s/BETAVAULT/NEWVAULT/)" "4 acme gravytrain | acme gravytrain | beta "
+  eq "a profile's own account works without a default one" "$(render $W/rnoacc dot_config/dotfiles/env.sh.tmpl > $W/noacc/env.sh; for d in beta acme; do (cd $H/projects-$d; env -i HOME=$H PATH=/usr/bin:/bin /bin/bash -c ". $W/noacc/env.sh; echo \"\${OP_ACCOUNT-none} \${AWS_VAULT_OP_VAULT_ID-none}\""); done)" "BETAACC BETAVAULT
+none none"
   mkdir -p $W/{broken,empty,cut,failing}/.config/dotfiles; echo 'if' > $W/broken/.config/dotfiles/env.sh; : > $W/empty/.config/dotfiles/env.sh
   sed '/^_dotfiles_apply_profile$/d' $W/homew/.config/dotfiles/env.sh > $W/cut/.config/dotfiles/env.sh; echo 'echo diagnostic; return 1' > $W/failing/.config/dotfiles/env.sh
   eq "WSL: env.sh missing, broken, empty, cut short or failing: neither runs, whatever was inherited" "$(for h in nowhere broken empty cut failing; do for x in op aws-vault; do env -i HOME=$W/$h PATH=$W/wsl:/usr/bin:/bin DOTFILES_PROFILE=gravytrain DOTFILES_PROFILE_APPLIED=$SG $PIN /bin/bash $W/wsl/$x list 2>&1 | grep -c -e '^@' -e "Run 'chezmoi apply'"; env -i HOME=$W/$h PATH=$W/wsl:/usr/bin:/bin DOTFILES_PROFILE=gravytrain DOTFILES_PROFILE_APPLIED=$SG $PIN /bin/bash $W/wsl/$x list 2>/dev/null; echo "rc=$?"; done; done | tr '\n' ' ')" "$(for i in 1 2 3 4 5 6 7 8 9 10; do printf '1 rc=1 '; done)"
@@ -469,4 +475,4 @@ rc=0"
   eq "a folder with a capital: its history comes along" "$(ls $H | tr '\n' ' ')$(names $hist)" "Projects projects-gravytrain projects-personal x Projects-personal-memo Projects-personal-site projects-gravytrain-app "
 ) > $W/m1 2>&1 &
 wait; { cat $W/r0; echo "== which account each shell gets"; cat $W/c? $W/d1; echo "== agents and apps"; cat $W/d2 $W/o1 $W/y1 $W/t1 $W/l1 $W/k1 $W/m1 $W/e1 $W/g? $W/f1; } 2>/dev/null | tee $W/all
-if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 205 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi
+if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 207 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi

@@ -695,7 +695,8 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     default `--account`) for every shell; on WSL the `~/.local/bin/op`
     wrapper (`executable_op.tmpl`) sets it and lists it in `WSLENV` so it
     reaches `op.exe` (WSL forwards nothing otherwise). An `OP_ACCOUNT` already set by the caller wins
-    over the config value in the wrapper. No `op_account_id` = no pinning.
+    over the config value in the wrapper. Without an
+    `op_account_id` in the profile or the default one there is no pinning.
 
     Another account profile can have its own `op_account_id` and `op_vault_id`
     ([account-profiles.md](account-profiles.md)). On WSL the Windows variables
