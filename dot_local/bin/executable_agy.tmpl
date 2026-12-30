@@ -1,0 +1,22 @@
+#!/bin/sh
+# Managed by chezmoi — edit dot_local/bin/executable_agy.tmpl in the dotfiles
+# source repo, not this file directly.
+#
+# Antigravity keeps its sign-in and conversations in ~/.gemini, whatever GEMINI_HOME says:
+# only `agy acp`, which T3 Code runs, follows that. Everything else needs --gemini_dir (not
+# in `agy --help`), or all account profiles share one sign-in. The default profile uses
+# ~/.gemini; every other one gets its own folder, and a file there instead of the keychain.
+#
+# T3 Code finds this first on its PATH. It gives its Antigravity a GEMINI_HOME or a HOME of
+# its own, and the variables that go with it, so then this only starts the real program.
+as_is=1
+case "${GEMINI_HOME:-}" in
+"$HOME/.account-profiles/"*/t3/*) ;; # a profile's own T3 Code
+"" | "$HOME/.account-profiles/"*) [ ! -r "$HOME/.config/dotfiles/env.sh" ] || as_is= ;;
+esac
+{{ template "real-program.sh.tmpl" (dict "root" . "name" "agy" "if" "[ -z \"$as_is\" ]") }}
+if [ -z "$as_is" ] && [ "$DOTFILES_PROFILE" != "{{ .profiles.default }}" ]; then
+  export AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1
+  exec "$real" "--gemini_dir=$GEMINI_HOME" "$@"
+fi
+exec "$real" "$@"
