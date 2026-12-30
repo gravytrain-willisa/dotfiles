@@ -221,7 +221,7 @@ only o1 && (
   eq "not installed" "$(E bash -c '~/.local/bin/opencode x' 2>&1; echo $?)" "opencode: not installed (see brew-packages.txt)
 127" ) > $W/o1 2>&1 &
 only y1 && (
-  echo "== agy"; cp -Rp $H $W/homey; H=$W/homey; mkdir $H/realbin; sed "s#$W/home\"#$H\"#" $W/agy.wrapper > $H/.local/bin/agy; chmod +x $H/.local/bin/agy; sed -i "" 's#^for dir in $PATH .*; do#&\
+  echo "== agy"; cp -Rp $H $W/homey; H=$W/homey; mkdir $H/realbin; sed "s#$W/home'#$H'#" $W/agy.wrapper > $H/.local/bin/agy; chmod +x $H/.local/bin/agy; sed -i "" 's#^for dir in $PATH .*; do#&\
   case "$dir" in /opt/homebrew/*|/usr/local/*) continue ;; esac#' $H/.local/bin/agy
   printf '#!/bin/sh\necho "@${GEMINI_HOME-none} ${AGY_CLI_FORCE_FILE_TOKEN_STORAGE-none} ${GEMINI_API_KEY-none} $*" | sed "s#%s/.account-profiles#AP#g"\n' $H > $H/realbin/agy; chmod +x $H/realbin/agy
   D=$H/.account-profiles; ag(){ cd $H/$1; shift; perl -e 'alarm 10; exec @ARGV' env -i HOME=$H PATH=$H/.local/bin:$H/realbin:/usr/bin:/bin "$@" 2>&1; }; Y="@AP/personal/antigravity 1 none --gemini_dir=AP/personal/antigravity"
@@ -246,7 +246,9 @@ $Y login"
   eq "what Antigravity starts still finds BASH_ENV" "$(printf '#!/bin/sh\necho "$BASH_ENV"\n' > $H/realbin/agy.real; ag projects-personal/app env BASH_ENV=$H/.bash_env agy $T3)" "$H/.bash_env"
   eq "also with a PATH without the system's tools" "$(printf '#!/bin/bash\necho "$GEMINI_HOME"\n' > $H/realbin/agy; ag projects-personal/app env BASH_ENV=$H/.bash_env GEMINI_HOME=/t3 PATH=$H/.local/bin:$H/realbin $H/.local/bin/agy $T3)" /t3
   eq "a launcher in another language" "$(printf '#!/usr/bin/perl\nprint "perl @ARGV[0]\\n";\n' > $H/realbin/agy; ag projects-personal/app agy $T3)" "perl acp"
-  eq "without env.sh it stops, rather than use the default profile's sign-in" "$(mv $H/.config/dotfiles/env.sh $W/envy; ag projects-personal/app env DOTFILES_PROFILE=personal sh -c '~/.local/bin/agy login >/dev/null 2>&1 || echo stopped'; mv $W/envy $H/.config/dotfiles/env.sh)" stopped
+  eq "without env.sh it stops, rather than use the default profile's sign-in" "$(mv $H/.config/dotfiles/env.sh $W/envy; ag projects-personal/app env DOTFILES_PROFILE=personal sh -c 'for s in "" sh bash; do $s ~/.local/bin/agy login 2>&1 | grep -c "tell the account profile"; done' | tr '\n' ' '; mv $W/envy $H/.config/dotfiles/env.sh; env -i PATH=$H/realbin:/usr/bin:/bin $H/.local/bin/agy login >/dev/null 2>&1 || echo no HOME: stopped)" "1 1 1 no HOME: stopped"
+  Q="$W/a \$x'\`y"; mkdir -p "$Q"; HOME="$Q" "$CZ" --source=$R --config=$W/none.toml --persistent-state=$W/sq --cache=$W/cq execute-template < $R/dot_local/bin/executable_agy.tmpl | grep -- '-ef .*as_is=1' > $W/agyq
+  eq "a home with characters special to the shell" "$(for s in sh bash; do HOME="$Q" $s -c 'as_is=; . "$1"; echo "[$as_is]"' x $W/agyq; HOME=/ $s -c 'as_is=; . "$1"; echo "[$as_is]"' x $W/agyq; done | tr -d '\n')" "[][1][][1]"
   eq "not installed" "$(rm $H/realbin/agy; ag projects-personal/app agy x; echo $?)" "agy: not installed (see brew-packages.txt)
 127" ) > $W/y1 2>&1 &
 only t1 && (
@@ -439,4 +441,4 @@ rc=0"
   eq "a folder with a capital: its history comes along" "$(ls $H | tr '\n' ' ')$(names $hist)" "Projects projects-gravytrain projects-personal x Projects-personal-memo Projects-personal-site projects-gravytrain-app "
 ) > $W/m1 2>&1 &
 wait; { cat $W/r0; echo "== which account each shell gets"; cat $W/c? $W/d1; echo "== agents and apps"; cat $W/d2 $W/o1 $W/y1 $W/t1 $W/l1 $W/k1 $W/m1 $W/e1 $W/g? $W/f1; } 2>/dev/null | tee $W/all
-if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 197 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi
+if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 198 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi

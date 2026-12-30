@@ -8,6 +8,7 @@
 # So only if what this inherited belongs to another profile, or to its accounts before a
 # change: programs start this directly too. (Nothing applied yet is fine in the default one.)
 now="$(. "$HOME/.config/dotfiles/env.sh" && echo "$DOTFILES_PROFILE_APPLIED")"
+[ -n "$now" ] || { echo "{{ .name }}: can't tell the account profile, because ~/.config/dotfiles/env.sh is missing or broken. Run 'chezmoi apply'." >&2; exit 1; }
 DOTFILES_PROFILE="${now%.*}"
 case "${DOTFILES_PROFILE_APPLIED:-{{ .root.profiles.default }}}:$now" in
 "$now:$now" | "{{ .root.profiles.default }}:{{ .root.profiles.default }}".*) ;;
