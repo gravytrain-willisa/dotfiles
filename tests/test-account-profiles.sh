@@ -90,13 +90,15 @@ echo 'export AWS_ACCESS_KEY_ID=FAKE AWS_SECRET_ACCESS_KEY=FAKE AWS_SESSION_TOKEN
 echo 'export BETA_TOKEN=BETA GH_TOKEN=BETA' > $H/.cache/op-env-cache-$SB; echo 'export AWS_ACCESS_KEY_ID=BETA AWS_ACCOUNT_ID=2' > $H/.cache/aws-login-cache-$SB
 touch -t 202001010000 $H/.config/dotfiles/op-env-vars*.txt
 # prints: @profile, number of gravytrain credentials set, the 1Password account's owner, then where the tools keep their data ("-" = normal folder)
-cat > $W/probe <<'P'
+ids(){ awk -v k="$1" '{gsub(/"/,"")} $1==k":" {on=1} on && $1=="op_account_id:" {a=$2} on && $1=="op_vault_id:" {v=$2} a && v {print a a v; exit}' $R/.chezmoidata/dotfiles.yaml; }
+IDS_MAIN="$(ids 1password)"; IDS_PERS="$(ids personal)"
+printf 'IDS_MAIN=%s; IDS_PERS=%s\n' "$IDS_MAIN" "$IDS_PERS" > $W/probe; cat >> $W/probe <<'P'
 n=0; for v in GH_TOKEN ATLASSIAN_API_KEY CLAUDE_OP_SERVICE_ACCOUNT_TOKEN AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN CODEARTIFACT_AUTH_TOKEN AWS_SECURITY_TOKEN; do eval "x=\${$v-}"; case "$x" in ""|BETA) ;; *) n=$((n+1));; esac; done
-a=none; case "${OP_ACCOUNT-}${AWS_VAULT_OP_DESKTOP_ACCOUNT_ID-}${AWS_VAULT_OP_VAULT_ID-}" in BETAACCBETAACCBETAVAULT) a=beta;; *BETA*) a=MIXED;; ?*) a=main;; esac
+a=none; case "${OP_ACCOUNT-}${AWS_VAULT_OP_DESKTOP_ACCOUNT_ID-}${AWS_VAULT_OP_VAULT_ID-}" in BETAACCBETAACCBETAVAULT) a=beta;; "$IDS_MAIN") a=main;; "$IDS_PERS") a=personal;; ?*) a=MIXED;; esac
 o="@${DOTFILES_PROFILE-none} $n $a"; for v in CLAUDE_CONFIG_DIR CODEX_HOME GEMINI_HOME AGY_CLI_FORCE_FILE_TOKEN_STORAGE GH_CONFIG_DIR OPENCODE_DB T3CODE_HOME; do eval "x=\${$v-}"; o="$o ${x:--}"; done; echo "$o" | sed "s#$HOME/.account-profiles#AP#g;s#$HOME/##g"
 P
 own(){ echo "@$1 ${2:-0} ${3:-main} AP/$1/claude AP/$1/codex AP/$1/antigravity 1 AP/$1/gh AP/$1/opencode/opencode.db AP/$1/t3"; }
-MAIN="@gravytrain 7 main - - - - - - -"; PERS="$(own personal)"; A="$(own acme)"; B="$(own beta 0 beta)"
+MAIN="@gravytrain 7 main - - - - - - -"; PERS="$(own personal 0 personal)"; A="$(own acme)"; B="$(own beta 0 beta)"
 as(){ d=$H/.account-profiles/$1; echo "DOTFILES_PROFILE=$1 DOTFILES_PROFILE_APPLIED=$(sof $1) CLAUDE_CONFIG_DIR=$d/claude CODEX_HOME=$d/codex GEMINI_HOME=$d/antigravity AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 GH_CONFIG_DIR=$d/gh OPENCODE_DB=$d/opencode/opencode.db T3CODE_HOME=$d/t3"; }
 AS_MAIN="DOTFILES_PROFILE=gravytrain DOTFILES_PROFILE_APPLIED=$SG GH_TOKEN=x AWS_SECURITY_TOKEN=x OP_ACCOUNT=x"; AS_PERS="$(as personal)"; AS_ACME="$(as acme)"; PIN="DOTFILES_PROFILE_PIN=personal"
 E(){ env -i HOME=$H PATH=/usr/bin:/bin TERM=dumb USER=x BASH_ENV=$H/.bash_env "$@"; }
@@ -163,7 +165,7 @@ only d1 && (
   st(){ (cd $H/$1 && E bash $H/.local/bin/dotfiles-env-status 2>&1 | grep -v SSH | cut -c1-24 | tr '\n' '|'); }
   eq "status in each profile" "$(st projects/app) $(st projects-personal/app) $(st projects-beta/app)" "profile  gravytrain|ok       1Password env v|ok       AWS credentials| profile  personal| profile  beta|ok       1Password env v|ok       AWS credentials|" ) > $W/d1 2>&1 &
 only d2 && (
-  cp -Rp $H $W/home3; H=$W/home3; echo 'export PATH="$HOME/.local/bin:$PATH"' >> $H/.zprofile; printf '#!/bin/bash\ncd /tmp && exec /bin/bash %s/probe\n' $W > $H/.local/bin/claude; chmod +x $H/.local/bin/claude; PERS="$(own personal)"
+  cp -Rp $H $W/home3; H=$W/home3; echo 'export PATH="$HOME/.local/bin:$PATH"' >> $H/.zprofile; printf '#!/bin/bash\ncd /tmp && exec /bin/bash %s/probe\n' $W > $H/.local/bin/claude; chmod +x $H/.local/bin/claude; PERS="$(own personal 0 personal)"
   cd $H/projects-personal/app
   eq "agent from 'zsh -l -c', its shell in /tmp" "$(E zsh -l -c claude 2>/dev/null)" "$PERS"; mv $H/.config/dotfiles/op-env-vars.txt $W/moved
   eq "inherited token dropped without the manifest file" "$(E GH_TOKEN=x zsh -c 'echo "${GH_TOKEN-none}"')" none; mv $W/moved $H/.config/dotfiles/op-env-vars.txt
@@ -252,7 +254,7 @@ $Y login"
   eq "not installed" "$(rm $H/realbin/agy; ag projects-personal/app agy x; echo $?)" "agy: not installed (see brew-packages.txt)
 127" ) > $W/y1 2>&1 &
 only t1 && (
-  echo "== t3-profile"; cp -Rp $H $W/home7; H=$W/home7; printf '#!/bin/bash\n. %s/probe; echo "@$* in ${PWD##*/} ${T3CODE_CLI_PATH-none} pin=$DOTFILES_PROFILE_PIN" | sed "s#$HOME/.account-profiles#AP#"; cd ~/projects/app; for s in zsh bash; do $s %s/probe; done\n' $W $W > $H/.t3/bin/t3; PERS="$(own personal)"
+  echo "== t3-profile"; cp -Rp $H $W/home7; H=$W/home7; printf '#!/bin/bash\n. %s/probe; echo "@$* in ${PWD##*/} ${T3CODE_CLI_PATH-none} pin=$DOTFILES_PROFILE_PIN" | sed "s#$HOME/.account-profiles#AP#"; cd ~/projects/app; for s in zsh bash; do $s %s/probe; done\n' $W $W > $H/.t3/bin/t3; PERS="$(own personal 0 personal)"
   S="$PERS|@serve --base-dir AP/personal/t3 --host 127.0.0.1 --port 3783 in projects-personal none pin=personal|$PERS|$PERS|"; tp(){ E "$@" 2>&1 | tr '\n' '|'; }; cd $H/projects/app
   eq "as launchd starts it" "$(cd /; env -i HOME=$H PATH=/usr/bin:/bin /bin/bash $H/.local/bin/t3-profile personal 2>&1 | tr '\n' '|')" "$S"
   eq "from a default agent, a client's agent and inside T3 Code" "$(tp $AS_MAIN bash $H/.local/bin/t3-profile personal)$(tp $AS_ACME bash $H/.local/bin/t3-profile personal)$(tp T3CODE_CLI_PATH=x T3CODE_HOME=/x bash $H/.local/bin/t3-profile personal)" "$S$S$S"
@@ -325,7 +327,7 @@ only k1 && (
   for d in projects-gravytrain projects-personal; do git init -q $H/$d/app; done; cd $H
   eq "git helpers and cd-projects follow the profile you are in" "$(T zsh -i -c 'a() { echo "@${PWD##*/projects}" }; _git_all_projects a; cd-projects personal; _git_all_projects a; cd app; cd-projects; a; cd-projects gravytrain; a; cd-projects oops 2>&1 | sed s/^/@/' | grep '^@' | tr '\n' '|')" "@/app|@-personal/app|@-personal|@|@no such profile: oops (there are: acme beta gravytrain personal)|" ) > $W/k1 2>&1 &
 only e1 && (
-  echo "== one terminal, real .zshrc and nvm, moving between folders"; cp -Rp $H $W/home2; H=$W/home2; PERS="$(own personal)"; cp "$NVM_SRC" $H/.nvm/nvm.sh; echo 22 | tee $H/projects/app/.nvmrc > $H/projects-personal/app/.nvmrc
+  echo "== one terminal, real .zshrc and nvm, moving between folders"; cp -Rp $H $W/home2; H=$W/home2; PERS="$(own personal 0 personal)"; cp "$NVM_SRC" $H/.nvm/nvm.sh; echo 22 | tee $H/projects/app/.nvmrc > $H/projects-personal/app/.nvmrc
   for v in v22.1.0 v24.1.0; do mkdir -p $H/.nvm/versions/node/$v/bin; printf '#!/bin/bash\necho %s\n' $v > $H/.nvm/versions/node/$v/bin/node; cp $H/.nvm/versions/node/$v/bin/node $H/.nvm/versions/node/$v/bin/npm; done; chmod +x $H/.nvm/versions/node/*/bin/*
   sed 's/^_dotfiles_resolve_profile() {/&\n  echo x >> "$HOME\/calls"/' $H/.config/dotfiles/env.sh > $W/e && cp $W/e $H/.config/dotfiles/env.sh; touch $H/.cache/*-*
   cat > $W/in <<P
@@ -361,7 +363,7 @@ only f1 && (
   eq "a repository inside its T3 data" "$(who .account-profiles/personal/t3/scratch)" personal
   eq "T3 worktrees keep the main repo's identity" "$(who .account-profiles/personal/t3/worktrees/w)" "personal" ) > $W/f1 2>&1 &
 only g2 && (
-  cp -Rp $H $W/home5; H=$W/home5; PERS="$(own personal)"; A="$(own acme)"; B="$(own beta 0 beta)"; printf 'for d in projects/app projects-acme projects-beta projects-personal/app projects-acme projects/app; do cd ~/$d; . %s/probe; done; cd ~/projects-acme; export GITHUB_TOKEN=clientkey; cd ~/projects/app; echo "left=${GITHUB_TOKEN-none}"\n' $W > $W/in3
+  cp -Rp $H $W/home5; H=$W/home5; PERS="$(own personal 0 personal)"; A="$(own acme)"; B="$(own beta 0 beta)"; printf 'for d in projects/app projects-acme projects-beta projects-personal/app projects-acme projects/app; do cd ~/$d; . %s/probe; done; cd ~/projects-acme; export GITHUB_TOKEN=clientkey; cd ~/projects/app; echo "left=${GITHUB_TOKEN-none}"\n' $W > $W/in3
   cd $H; T zsh -i -c ". $W/in3" > $W/out3 2>&1
   eq "one terminal through all profiles" "$(grep '^@' $W/out3 | tr '\n' '|')" "$MAIN|$A|$B|$PERS|$A|$MAIN|"
   eq "a key set in a client folder does not follow" "$(grep -c "^left=none" $W/out3)" 1
@@ -388,8 +390,34 @@ only g5 && (
   eq "only the default profile falls back to them" "$(cd $H/projects/app; T zsh -i -c ". $W/aw; cd ~/projects-personal; . $W/aw; bash $W/aw; cd ~/projects; . $W/aw" | grep '^@' | sed "s#$H/##" | tr '\n' '|')$(cd $H/projects/app; E AWS_SHARED_CREDENTIALS_FILE=$H/.account-profiles/personal/aws/credentials AWS_CREDENTIAL_PROFILES_FILE=$H/.account-profiles/personal/aws/credentials zsh $W/aw)" "@gravytrain normal|@personal .account-profiles/personal/aws/credentials|@personal .account-profiles/personal/aws/credentials|@gravytrain normal|@gravytrain normal" ) > $W/g5 2>&1 &
 only g4 && (
   echo "== changed lists"; mkdir $W/wsl; printf '#!/bin/sh\necho "@${OP_ACCOUNT-none} ${WSLENV-none}"\n' > $W/wsl/op.exe; chmod +x $W/wsl/op.exe; render $R dot_local/bin/executable_op.tmpl --override-data '{"chezmoi":{"os":"linux","kernel":{"osrelease":"microsoft"}},"1password":{"op_account_id":""}}' | sed 's/^_wsl_exe_wait_ready op.exe/:/' > $W/wsl/op
-  eq "WSL: a profile's own 1Password account reaches Windows, also without a general one" "$(env -i PATH=$W/wsl:/usr/bin:/bin OP_ACCOUNT=ACC /bin/bash $W/wsl/op; env -i PATH=$W/wsl:/usr/bin:/bin /bin/bash $W/wsl/op)" "@ACC OP_ACCOUNT
+  eq "WSL: a profile's own 1Password account reaches Windows, also without a general one" "$(env -i PATH=$W/wsl:/usr/bin:/bin OP_ACCOUNT=ACC /bin/bash $W/wsl/op; mkdir -p $W/noacc/.config/dotfiles; render $R dot_config/dotfiles/env.sh.tmpl --override-data '{"chezmoi":{"os":"linux","kernel":{"osrelease":"microsoft"}},"1password":{"op_account_id":"","op_vault_id":""}}' > $W/noacc/.config/dotfiles/env.sh; env -i HOME=$W/noacc PATH=$W/wsl:/usr/bin:/bin /bin/bash $W/wsl/op)" "@ACC OP_ACCOUNT
 @none none"; cp -R $R $W/r4; R=$W/r4; v(){ rm -rf $W/v; cp -R $R $W/v; sed "$1" $R/dot_config/dotfiles/$2 > $W/v/dot_config/dotfiles/$2; cmp -s $R/dot_config/dotfiles/$2 $W/v/dot_config/dotfiles/$2 && echo UNCHANGED; cp -Rp $H $W/vhome$3; render $W/v dot_config/dotfiles/env.sh.tmpl > $W/vhome$3/.config/dotfiles/env.sh; }
+  printf '#!/bin/sh\necho "@$*"\n' > $W/wsl/aws-vault.exe; chmod +x $W/wsl/aws-vault.exe
+  WO='{"chezmoi":{"os":"linux","kernel":{"osrelease":"microsoft"}}}'; for x in op aws-vault; do render $R dot_local/bin/executable_$x.tmpl --override-data "$WO" | sed "s/^_wsl_exe_wait_ready .*/:/" > $W/wsl/$x; done
+  cp -Rp $H $W/homew; render $R dot_config/dotfiles/env.sh.tmpl --override-data "$WO" > $W/homew/.config/dotfiles/env.sh
+  bare(){ (cd $W/homew/$1 && shift && env -i HOME=$W/homew PATH=$W/wsl:/usr/bin:/bin /bin/bash "$@"); }
+  eq "WSL, started without any environment: aws-vault opens the folder's vault" "$(bare projects-beta $W/wsl/aws-vault list; bare projects $W/wsl/aws-vault list; bare projects-acme $W/wsl/aws-vault list)" "@--op-desktop-account-id=BETAACC --op-vault-id=BETAVAULT list
+@list
+@list"
+  eq "and op uses the folder's account" "$(bare projects-beta $W/wsl/op; bare projects $W/wsl/op | sed "s/$(echo $IDS_MAIN | cut -c1-26)/main/")" "@BETAACC OP_ACCOUNT
+@main OP_ACCOUNT"
+  mkdir -p $W/{broken,empty,cut,failing}/.config/dotfiles; echo 'if' > $W/broken/.config/dotfiles/env.sh; : > $W/empty/.config/dotfiles/env.sh
+  sed '/^_dotfiles_apply_profile$/d' $W/homew/.config/dotfiles/env.sh > $W/cut/.config/dotfiles/env.sh; echo 'echo diagnostic; return 1' > $W/failing/.config/dotfiles/env.sh
+  eq "WSL: env.sh missing, broken, empty, cut short or failing: neither runs, whatever was inherited" "$(for h in nowhere broken empty cut failing; do for x in op aws-vault; do env -i HOME=$W/$h PATH=$W/wsl:/usr/bin:/bin DOTFILES_PROFILE=gravytrain DOTFILES_PROFILE_APPLIED=$SG $PIN /bin/bash $W/wsl/$x list 2>&1 | grep -c -e '^@' -e "Run 'chezmoi apply'"; env -i HOME=$W/$h PATH=$W/wsl:/usr/bin:/bin DOTFILES_PROFILE=gravytrain DOTFILES_PROFILE_APPLIED=$SG $PIN /bin/bash $W/wsl/$x list 2>/dev/null; echo "rc=$?"; done; done | tr '\n' ' ')" "$(for i in 1 2 3 4 5 6 7 8 9 10; do printf '1 rc=1 '; done)"
+  mkdir -p $W/homew/.local/bin; for x in op aws-vault; do printf '#!/bin/sh\necho "@other"\n' > $W/homew/.local/bin/$x.exe; chmod +x $W/homew/.local/bin/$x.exe; done
+  eq "WSL: env.sh does not change which program runs, nor eat its input" "$(bare projects-beta $W/wsl/op | cut -c1-8; bare projects-beta $W/wsl/aws-vault | cut -c1-8; printf '#!/bin/sh\ncat\n' > $W/wsl/op.exe; echo in | bare projects-beta $W/wsl/op)" "@BETAACC
+@--op-de
+in"
+  echo 'echo "@${DOTFILES_SSH_USE_LOCAL_AGENT-none} ${SSH_AUTH_SOCK##*/}"' > $W/la
+  eq "ssh-login's agent does not follow into another profile" "$(L=DOTFILES_SSH_USE_LOCAL_AGENT=1; cd $H/projects; E $L bash $W/la; cd $H/projects-personal; E $L bash $W/la; E $L zsh $W/la; cd $H; E $PIN $L zsh $W/la; T zsh -i -c "export $L; cd ~/projects-personal; . $W/la; cd ~/projects; . $W/la" | grep '^@')" "@1 local-agent.sock
+@none agent.sock
+@none agent.sock
+@none agent.sock
+@none agent.sock
+@none agent.sock"
+  eq "WSL: the same" "$(cd $W/homew/projects-personal; env -i HOME=$W/homew PATH=/usr/bin:/bin DOTFILES_SSH_USE_LOCAL_AGENT=1 SSH_AUTH_SOCK=x /bin/bash -c ". ~/.config/dotfiles/env.sh; . $W/la")" "@none "
+  has "ssh-login only in the default profile" "$(cd $H; T zsh -i -c 'cd ~/projects-personal; ssh-login; echo "rc=$?"' | tail -2)" "uses the 1Password agent directly.
+rc=1"
   v 's#op://Beta/x/#op://Beta/y/#' op-env-vars-beta.txt 1; H=$W/vhome1
   eq "another 1Password item under the same name: the old secret is not inherited" "$(cd $H/projects-beta; E $(as beta) BETA_TOKEN=old DOTFILES_PROFILE_VARS=BETA_TOKEN zsh -c 'echo "${BETA_TOKEN:-none}"')" none
   sed -i '' '/^GH_TOKEN/d' $R/dot_config/dotfiles/op-env-vars-beta.txt; v '/^GH_TOKEN/d' op-env-vars.txt 2; H=$W/vhome2
@@ -441,4 +469,4 @@ rc=0"
   eq "a folder with a capital: its history comes along" "$(ls $H | tr '\n' ' ')$(names $hist)" "Projects projects-gravytrain projects-personal x Projects-personal-memo Projects-personal-site projects-gravytrain-app "
 ) > $W/m1 2>&1 &
 wait; { cat $W/r0; echo "== which account each shell gets"; cat $W/c? $W/d1; echo "== agents and apps"; cat $W/d2 $W/o1 $W/y1 $W/t1 $W/l1 $W/k1 $W/m1 $W/e1 $W/g? $W/f1; } 2>/dev/null | tee $W/all
-if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 198 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi
+if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 205 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi

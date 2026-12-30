@@ -29,10 +29,18 @@ if [ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
   esac
   exec op.exe "$@"
 fi
-# Pin to the account env.sh chose for this profile, or the configured one
-# (1password.op_account_id). WSL doesn't forward env vars to Windows processes
+# Pin to the account env.sh chose for this profile. WSL doesn't forward env vars to Windows processes
 # unless listed in WSLENV, so add OP_ACCOUNT there.
-OP_ACCOUNT="${OP_ACCOUNT:-{{ (index . "1password").op_account_id }}}"
+# Started without env.sh (an IDE calling wsl.exe directly): ask it, in a subshell. Without
+# the inherited stamp, so that only a fresh answer counts; the account itself may be empty.
+if [ -z "${OP_ACCOUNT:-}" ]; then
+  answer="$(unset DOTFILES_PROFILE_APPLIED; . "$HOME/.config/dotfiles/env.sh" </dev/null >/dev/null && echo "${DOTFILES_PROFILE_APPLIED:-}:${OP_ACCOUNT:-}")"
+  OP_ACCOUNT="${answer#*:}"
+  [ -n "${answer%%:*}" ] || {
+    echo "op: can't tell the account profile, because ~/.config/dotfiles/env.sh is missing or broken. Run 'chezmoi apply'." >&2
+    exit 1
+  }
+fi
 if [ -n "$OP_ACCOUNT" ]; then
   export OP_ACCOUNT
   case ":${WSLENV:-}:" in

@@ -22,6 +22,8 @@ profiles:
     personal:
       git_owner: nemiseph
       t3_port: 3783
+      op_account_id: ...   # the personal 1Password account
+      op_vault_id: ...     # its Personal Dev vault
     # acme: {}      a client: one line, `chezmoi apply`, sign in
 ```
 
@@ -41,7 +43,7 @@ Settings of a profile, all optional:
 | `aws_profile` | The aws-vault profile that `login-all` signs in to. Refused in every other profile |
 | `git_owner` | Git identity in its folder when no remote belongs to a configured owner; one of `git.ssh_accounts` |
 | `t3_port` | Gives it its own T3 Code environment on this local port |
-| `op_account_id`, `op_vault_id` | Its own 1Password account, both or neither. Without them it uses the one in `1password` |
+| `op_account_id`, `op_vault_id` | Its 1Password account, and the vault aws-vault keeps its AWS keys in; both or neither. Without them it uses those in `1password` |
 
 A mistake in the list stops `chezmoi apply`.
 
@@ -138,6 +140,27 @@ profile and machine, not daily.
 Don't sign the same GitHub user in with `gh` in two profiles: each sign-in clears that
 user's entry in the keychain. Give the second profile a `GH_TOKEN` instead.
 
+### Which 1Password account and vault
+
+| Profile | `op_account_id`, `op_vault_id` |
+|---|---|
+| Has its own 1Password account (`personal`) | That account, and a vault in it |
+| A client in Gravytrain's account, only API keys | Leave them out; its `op-env-vars-<name>.txt` names the client's vault |
+| A client in Gravytrain's account, with AWS keys | Gravytrain's account ID, and the ID of the client's vault |
+
+Every account must be signed in to the 1Password app, on Windows for WSL. The IDs are
+`account_uuid` in `op account list --format=json` and `id` in `op vault list --account
+<account_uuid> --format=json`.
+
+In the lists of other profiles don't write `op://Private/...`: every account has a vault
+of that name, so with the wrong account it could read another item instead of failing.
+Name a vault that only that account has.
+
+SSH keys don't depend on these settings. The 1Password app has one SSH agent for all its
+accounts, and Git picks the key by the repository's owner. `ssh-login` only works in the
+default profile, because `ssh-keys.txt` lists its keys; another profile's shells never use
+the agent it fills.
+
 ### Adding a key to a profile
 
 1. In 1Password, use one vault per profile, for example `Personal Dev`. Create an item
@@ -154,9 +177,6 @@ user's entry in the keychain. Give the second profile a `GH_TOKEN` instead.
    it again).
 
 ### A client with its own AWS account
-
-macOS only: on WSL `aws-vault add` always uses the vault in the Windows variables, which
-is Gravytrain's.
 
 1. Add `aws_profile`, `op_account_id` and `op_vault_id` to its entry. Without the last
    two, aws-vault stores the key in Gravytrain's vault.
@@ -267,8 +287,9 @@ rename its history folders in `~/.claude/projects` back.
 - Reading another owner's repository over HTTPS uses the system keychain, whatever the
   profile. Pushing to GitHub doesn't, unless a remote was given its own HTTPS push URL
   (item 23 in [setup-sequence.md](setup-sequence.md)).
-- On WSL `aws-vault.exe` reads its vault from Windows variables, so a profile's own
-  `op_vault_id` has no effect there.
+- On WSL `aws-vault` passes a profile's own account and vault to `aws-vault.exe` as flags;
+  adding `--op-vault-id` or `--op-desktop-account-id` yourself there is an error.
+  `aws-vault.exe` called directly uses the Windows variables, which are Gravytrain's.
 - An AWS profile named nowhere in `.chezmoidata/dotfiles.yaml` can be used from any
   profile; its login is saved for that profile only.
 - After a T3 Code update a profile's own environment runs the old version until restarted.

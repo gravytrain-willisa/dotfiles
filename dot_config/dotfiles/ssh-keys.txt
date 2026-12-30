@@ -8,8 +8,8 @@
 # Git signing keys are selected by fingerprint from the active SSH agent, as
 # configured per GitHub owner in .chezmoidata/dotfiles.yaml. This manifest
 # resolves through the configured work 1Password account, so local-agent
-# mode currently supports work Git repositories only. Personal GitHub
-# repositories use the 1Password agent directly in the default mode.
+# mode supports work Git repositories only, and `ssh-login` refuses in other
+# account profiles. Personal GitHub repositories use the 1Password agent directly in the default mode.
 # The item must be an SSH Key item in 1Password; this file
 # only maps a reference, it doesn't create anything. References only allow
 # letters, digits, spaces and - _ . in names — an item titled e.g. "Foo (SSH)"

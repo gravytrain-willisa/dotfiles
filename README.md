@@ -158,7 +158,7 @@ Chezmoi can't do these for you. Item numbers below refer to
 | `aws-login-gravytrain` | Alias for `aws-login gravytrain` |
 | `login-all [--refresh]` | `op-login` + `aws-login` for this shell's account profile (Gravytrain by default); SSH uses 1Password directly by default |
 | `aws-logout` | Clear AWS credentials from this shell and the login cache |
-| `ssh-login [--refresh]` | Opt this shell into a temporary local-agent cache for tools that require Linux OpenSSH; keys expire after `credential_cache_hours` |
+| `ssh-login [--refresh]` | Opt this shell into a temporary local-agent cache for tools that require Linux OpenSSH; default account profile only; keys expire after `credential_cache_hours` |
 | `git-signing-key-refresh` | On macOS/WSL, verify configured signing fingerprints against the selected SSH agent, cache public keys and rebuild `allowed_signers` |
 | `ssh-logout` | Remove local-agent keys and return this shell to direct 1Password SSH |
 | `docker-update-images` | Re-pull the current tag of every locally present Docker image |
@@ -320,7 +320,8 @@ even with multiple `-L` forwards.
 Linux SSH configuration, control sockets or unsupported paths; it temporarily
 copies the configured **work** key into the local agent. Local-agent mode
 supports work Git repositories only because its manifest resolves through
-the work 1Password account. `ssh-logout` returns this shell to direct access;
+the work 1Password account, so `ssh-login` refuses in other account profiles.
+`ssh-logout` returns this shell to direct access;
 expiry does not silently switch key sources. Absolute `/usr/bin/ssh` bypasses
 the PATH wrapper. Proxies, TTYs and filesystem paths are not generally
 interchangeable between Windows and WSL. Approvals may recur per application,
@@ -909,6 +910,9 @@ found")** — with several accounts signed in, `op` needs to be pinned:
 `1password.op_account_id` in `.chezmoidata/dotfiles.yaml` sets `OP_ACCOUNT`
 for the CLI (and the WSL `op` wrapper forwards it to `op.exe`). Check with
 `echo $OP_ACCOUNT` and `op whoami` in a **new** shell after `chezmoi apply`.
+An account profile can have its own account (`profiles.list.<name>.op_account_id`), so
+check in that profile's folder; see
+[account-profiles.md](docs/account-profiles.md#which-1password-account-and-vault).
 
 **1Password prompts on every single `aws-vault`/`op-login` call** — expected;
 each is a fresh process with its own fresh authorization, and there's no

@@ -470,7 +470,8 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     return this shell to direct 1Password access. Independent shells remain in
     direct mode unless explicitly opted in. The manifest resolves through the
     work 1Password account, so local-agent mode supports work Git repositories
-    only, not the personal account.
+    only: `ssh-login` refuses in another account profile, and a shell that
+    changes to one goes back to direct mode.
 
     **WSL SSH interop.** `~/.local/bin/ssh` is a real executable, reached by
     PATH-based calls in loaded shells and scripts, that delegates to Windows
@@ -676,7 +677,7 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     ```
     Put both in `.chezmoidata/dotfiles.yaml`:
     ```yaml
-    aws:
+    "1password":
       op_vault_id: "<uuid-from-vault-list>"
       op_account_id: "<account_uuid-from-json>"
     ```
@@ -693,6 +694,16 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     wrapper (`executable_op.tmpl`) sets it and lists it in `WSLENV` so it
     reaches `op.exe` (WSL forwards nothing otherwise). An `OP_ACCOUNT` already set by the caller wins
     over the config value in the wrapper. Blank `op_account_id` = no pinning.
+
+    An account profile can have its own `op_account_id` and `op_vault_id`
+    ([account-profiles.md](account-profiles.md)). On WSL the Windows variables
+    above stay the default profile's; for such a profile the `aws-vault`
+    wrapper passes `--op-desktop-account-id` and `--op-vault-id`, which win
+    over them. Flags rather than `WSLENV`, because it isn't documented whether
+    that overrides a Windows variable of the same name. Both wrappers ask
+    `env.sh` which profile applies (`op` only if `OP_ACCOUNT` isn't set), also
+    when an IDE starts them without any environment, and refuse to run if it
+    can't tell: the fallback would be the work account.
 
     After setting all three (**new terminal window required**), the first
     `aws-vault` command that touches 1Password (e.g. `aws-vault add
