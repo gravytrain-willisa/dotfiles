@@ -19,6 +19,8 @@ profiles:
   list:
     gravytrain:
       aws_profile: gravytrain
+      op_account_id: ...   # the work 1Password account
+      op_vault_id: ...     # its Employee vault
     personal:
       git_owner: nemiseph
       t3_port: 3783
@@ -43,7 +45,7 @@ Settings of a profile, all optional:
 | `aws_profile` | The aws-vault profile that `login-all` signs in to. Refused in every other profile |
 | `git_owner` | Git identity in its folder when no remote belongs to a configured owner; one of `git.ssh_accounts` |
 | `t3_port` | Gives it its own T3 Code environment on this local port |
-| `op_account_id`, `op_vault_id` | Its 1Password account, and the vault aws-vault keeps its AWS keys in; both or neither. Without them it uses those in `1password` |
+| `op_account_id`, `op_vault_id` | Its 1Password account, and the vault aws-vault keeps its AWS keys in; both or neither. Without them it uses the default profile's |
 
 A mistake in the list stops `chezmoi apply`.
 
@@ -145,7 +147,7 @@ user's entry in the keychain. Give the second profile a `GH_TOKEN` instead.
 | Profile | `op_account_id`, `op_vault_id` |
 |---|---|
 | Has its own 1Password account (`personal`) | That account, and a vault in it |
-| A client in Gravytrain's account, only API keys | Leave them out; its `op-env-vars-<name>.txt` names the client's vault |
+| A client in Gravytrain's account, only API keys | Leave them out, which means Gravytrain's; its `op-env-vars-<name>.txt` names the client's vault |
 | A client in Gravytrain's account, with AWS keys | Gravytrain's account ID, and the ID of the client's vault |
 
 Every account must be signed in to the 1Password app, on Windows for WSL. The IDs are

@@ -21,7 +21,7 @@ _wsl_exe_wait_ready aws-vault.exe
 profile="$(unset DOTFILES_PROFILE_APPLIED; . "$HOME/.config/dotfiles/env.sh" </dev/null >/dev/null && echo "${DOTFILES_PROFILE_APPLIED:-}")"
 case "${profile%.*}" in
 {{- range $name, $x := .profiles.list }}
-"{{ $name }}") {{ if hasKey $x "op_account_id" }}set -- --op-desktop-account-id="{{ $x.op_account_id }}" --op-vault-id="{{ $x.op_vault_id }}" "$@" {{ end }};;
+"{{ $name }}") {{ if and (ne $name $.profiles.default) (hasKey $x "op_account_id") }}set -- --op-desktop-account-id="{{ $x.op_account_id }}" --op-vault-id="{{ $x.op_vault_id }}" "$@" {{ end }};;
 {{- end }}
 *)
   echo "aws-vault: can't tell the account profile, because ~/.config/dotfiles/env.sh is missing or broken. Run 'chezmoi apply'." >&2
