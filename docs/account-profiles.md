@@ -152,9 +152,10 @@ Every account must be signed in to the 1Password app, on Windows for WSL. The ID
 `account_uuid` in `op account list --format=json` and `id` in `op vault list --account
 <account_uuid> --format=json`.
 
-In the lists of other profiles don't write `op://Private/...`: every account has a vault
-of that name, so with the wrong account it could read another item instead of failing.
-Name a vault that only that account has.
+In the lists of other profiles don't write `op://Private/...`: several accounts can have
+a vault of that name (it also finds a work account's Employee vault), so with the wrong
+account it could read another item instead of failing. Name a vault that only that
+account has.
 
 SSH keys don't depend on these settings. The 1Password app has one SSH agent for all its
 accounts, and Git picks the key by the repository's owner. `ssh-login` only works in the
@@ -171,7 +172,8 @@ the agent it fills.
 3. Add `NAME op://<vault>/<item>/credential` to `op-env-vars-<profile>.txt`
    (`op-env-vars.txt` for Gravytrain).
 4. `chezmoi apply`, open a new terminal, `cd-projects <profile>`, `login-all`. Only that
-   profile's shells get it.
+   profile's shells get it. Not a terminal inside another profile's T3 Code environment:
+   that keeps its own profile in every folder.
 5. Restart the programs that should see it: the T3 Code app and IDEs for Gravytrain,
    `t3-profile <profile> restart` for a profile with a `t3_port` (WSL: Ctrl-C and start
    it again).
@@ -180,10 +182,16 @@ the agent it fills.
 
 1. Add `aws_profile`, `op_account_id` and `op_vault_id` to its entry. Without the last
    two, aws-vault stores the key in Gravytrain's vault.
-2. `chezmoi apply`, open a new terminal, `cd-projects <profile>`, `aws-vault add
-   <aws_profile>`, `login-all`.
-3. `aws sts get-caller-identity` must name the client's account.
-4. Run `login-all` once in the other profiles too: a change of who owns which AWS login
+2. WSL only: `AWS_VAULT_BACKEND` must be `op-desktop` in the Windows variables (item 17 in
+   [setup-sequence.md](setup-sequence.md)). Without it the key goes to Windows' own
+   credential store.
+3. `chezmoi apply`, then open a new terminal app window, not a terminal in T3 Code: inside
+   another profile's environment that keeps its own profile, so the key would go to that
+   one's vault. `cd-projects <profile>`, and check that `echo $DOTFILES_PROFILE` prints
+   the client's profile.
+4. `aws-vault add <aws_profile>`, `login-all`.
+5. `aws sts get-caller-identity` must name the client's account.
+6. Run `login-all` once in the other profiles too: a change of who owns which AWS login
    retires all saved ones.
 
 ## Moving an existing machine to profiles

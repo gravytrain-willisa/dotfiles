@@ -598,7 +598,7 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       problem to work around. `AWS_VAULT_BACKEND` is exported unconditionally;
       `AWS_VAULT_OP_VAULT_ID`/`AWS_VAULT_OP_DESKTOP_ACCOUNT_ID` are exported
       only when `1password.op_vault_id`/`1password.op_account_id` are set in
-      `.chezmoidata/dotfiles.yaml` (find the values as described below, then
+      `.chezmoidata/dotfiles.yaml`, or an account profile has its own (find the values as described below, then
       `chezmoi apply` and open a new terminal — same "stale environment"
       caveat as the Windows case).
     - **WSL**: env vars exported in `dot_zshrc.tmpl` do NOT reach
