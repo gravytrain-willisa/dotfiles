@@ -2042,9 +2042,10 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       saved logins carry a stamp, a hash of what decides its accounts, so a
       change of accounts makes the old ones unfindable instead of wrong.
       `run_after_0036` then deletes them.
-    - **Wrappers for `gh` and `opencode`** in `~/.local/bin`: the real `gh` falls
-      back to the last token in the shared keychain when it has no sign-in, and
-      `opencode` joins a server that is already running, whoever's it is.
+    - **Wrappers for `gh`, `opencode` and `agy`** in `~/.local/bin`: the real `gh`
+      falls back to the last token in the shared keychain when it has no sign-in,
+      `opencode` joins a server that is already running, whoever's it is, and
+      `agy` keeps its sign-in in `~/.gemini` whatever `GEMINI_HOME` says.
       [`real-program.sh.tmpl`](../.chezmoitemplates/real-program.sh.tmpl) loads
       the profile when they were started without a shell.
     - **Folders**:

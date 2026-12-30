@@ -75,11 +75,17 @@ shell's variables when they start; their shells then go by folder.
 `DOTFILES_PROFILE_APPLIED` is always passed on, so that an app started before a change
 of accounts can't hand old logins to new shells.
 
-`gh` and `opencode` are small wrappers in `~/.local/bin`, so agents and scripts get the
+`gh`, `opencode` and `agy` are small wrappers in `~/.local/bin`, so agents and scripts get the
 right account too:
 
 - `opencode` gets a private server in other profiles; otherwise it would join the
   shared one, with that one's sign-ins.
+- `agy` gets its own folder in other profiles (`--gemini_dir`); otherwise every profile
+  would use the sign-in and conversations in `~/.gemini`. What T3 Code starts keeps the
+  folder that T3 Code gives it.
+  A sign-in from before this wrapper is still in `~/.gemini`: remove it with
+  `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy logout` in `~`, then sign in again in each
+  profile that uses `agy`.
 - `gh` refuses, in every profile, until there is a sign-in or token for its host
   (`GH_HOST`, normally github.com). Without one the real `gh` takes the last token in
   the system keychain, whoever's it is. Other profiles keep their token in their own
@@ -232,7 +238,7 @@ Remove every `t3_port` and apply, which stops and removes the launchd agents
 
 Quit T3 Code, IDEs and agents, revert the change, apply, open a new terminal and run
 `login-all`. chezmoi leaves these behind, so delete them: `~/.local/bin/gh`,
-`~/.local/bin/opencode`, `~/.local/bin/t3-profile`, the `op-env-vars-<name>.txt` and
+`~/.local/bin/opencode`, `~/.local/bin/agy`, `~/.local/bin/t3-profile`, the `op-env-vars-<name>.txt` and
 `git-repos-<name>.txt` in `~/.config/dotfiles`, and the saved logins that this lists:
 
 ```bash

@@ -1257,7 +1257,7 @@ Shell/profile templates -> target files
   dot_bash_env / dot_bash_profile       -> ~/.bash_env (non-interactive bash via BASH_ENV) / ~/.bash_profile (login bash)
   dot_zprofile                          -> ~/.zprofile (macOS only; re-applies env.sh after path_helper)
   dot_local/bin/executable_op.tmpl, _aws-vault.tmpl, _dotfiles-env-status.tmpl -> ~/.local/bin/ (op/aws-vault wrap the Windows .exe, WSL only)
-  dot_local/bin/executable_gh.tmpl, _opencode.tmpl -> ~/.local/bin/ (run the real one with the account profile's sign-ins)
+  dot_local/bin/executable_gh.tmpl, _opencode.tmpl, _agy.tmpl -> ~/.local/bin/ (run the real one with the account profile's sign-ins)
   dot_local/bin/executable_t3-profile.tmpl -> ~/.local/bin/t3-profile (an account profile's own T3 Code environment)
   dot_gitconfig.tmpl                    -> ~/.gitconfig
   dot_config/git/windows-refresh.ps1.tmpl -> ~/.config/git/windows-refresh.ps1 (native Windows mode)

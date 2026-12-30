@@ -1,7 +1,7 @@
 #!/bin/bash
 # Account profiles, on macOS: applies this repo to a throwaway home with real chezmoi,
 # then checks which accounts every kind of shell, agent and app gets there, logging in,
-# cloning, Git identities, the gh/opencode wrappers and the settings' validation.
+# cloning, Git identities, the gh/opencode/agy wrappers and the settings' validation.
 #   [ONLY='c1 e1'] tests/test-account-profiles.sh [<repo folder>]
 # All secrets are fake and op, aws, gh, docker, launchctl and the AI tools are stand-ins;
 # the real home is only read for nvm.sh. The sections run at the same time, about a
@@ -82,7 +82,7 @@ rc=1 1"; mv $W/stuck $W/unstuck; HOME=$H PATH=$H/.local/bin:/usr/bin:/bin /bin/b
   eq "no agent before the T3 app was opened, and none after it is removed" "$(na) $(cp $H/.t3/bin/t3 $W/noapp/.t3/bin/; na) $(rm $W/noapp/.t3/bin/t3; na)" "rc=0 0 rc=0 2 rc=0 0"
   render $R run_after_0036-account-profiles.sh.tmpl --override-data '{"chezmoi":{"os":"linux","kernel":{"osrelease":"microsoft"}}}' > $W/aipl; mkdir $W/lin; HOME=$W/lin /bin/bash $W/aipl
   eq "on WSL: folders, no launchd" "$(ls $W/lin/.account-profiles | tr '\n' ' ')$(grep -c launchctl $W/aipl)" "acme beta personal 0"; } > $W/r0 2>&1
-cp $H/.local/bin/gh $W/gh.wrapper
+cp $H/.local/bin/gh $W/gh.wrapper; cp $H/.local/bin/agy $W/agy.wrapper
 for x in op aws aws-vault gh claude codex agy docker; do printf '#!/bin/sh\necho "STUB %s" >&2; exit 1\n' $x > $H/.local/bin/$x; chmod +x $H/.local/bin/$x; done # nothing here may reach the real ones
 : > $H/.oh-my-zsh/oh-my-zsh.sh; echo 24 > $H/.nvm/alias/default
 echo 'export GH_TOKEN=FAKE ATLASSIAN_API_KEY=FAKE CLAUDE_OP_SERVICE_ACCOUNT_TOKEN=FAKE' > $H/.cache/op-env-cache-$SG
@@ -220,6 +220,37 @@ only o1 && (
   has "gh in a Git hook of an IDE with the default logins, in a personal repository: that profile's sign-in" "$(cd $H/projects-personal/app; printf '#!/bin/sh\necho "@${GH_TOKEN-none} ${GH_CONFIG_DIR##*/.account-profiles/}"\n' > $H/realbin/gh; env -i HOME=$H PATH=$H/realbin:/usr/bin:/bin DOTFILES_PROFILE_APPLIED=$SG GH_TOKEN=FAKE /bin/sh -c '~/.local/bin/gh pr list')" "@none personal/gh"
   eq "not installed" "$(E bash -c '~/.local/bin/opencode x' 2>&1; echo $?)" "opencode: not installed (see brew-packages.txt)
 127" ) > $W/o1 2>&1 &
+only y1 && (
+  echo "== agy"; cp -Rp $H $W/homey; H=$W/homey; mkdir $H/realbin; sed "s#$W/home'#$H'#" $W/agy.wrapper > $H/.local/bin/agy; chmod +x $H/.local/bin/agy; sed -i "" 's#^for dir in $PATH .*; do#&\
+  case "$dir" in /opt/homebrew/*|/usr/local/*) continue ;; esac#' $H/.local/bin/agy
+  printf '#!/bin/sh\necho "@${GEMINI_HOME-none} ${AGY_CLI_FORCE_FILE_TOKEN_STORAGE-none} ${GEMINI_API_KEY-none} $*" | sed "s#%s/.account-profiles#AP#g"\n' $H > $H/realbin/agy; chmod +x $H/realbin/agy
+  D=$H/.account-profiles; ag(){ cd $H/$1; shift; perl -e 'alarm 10; exec @ARGV' env -i HOME=$H PATH=$H/.local/bin:$H/realbin:/usr/bin:/bin "$@" 2>&1; }; Y="@AP/personal/antigravity 1 none --gemini_dir=AP/personal/antigravity"
+  eq "default profile: untouched" "$(ag projects/app agy login --status)$(ag . zsh -c 'agy')" "@none none none login --status@none none none "
+  eq "others: their own folder, from every kind of start" "$(for x in "agy login --status" "zsh -c 'agy login --status'" "env BASH_ENV=$H/.bash_env bash -c 'agy login --status'"; do eval "ag projects-personal/app $x"; done; cd $H/projects-personal/app; T PATH=$H/realbin:/usr/bin:/bin zsh -i -c 'agy login --status' | grep '^@' | tr -d '\r')" "$Y login --status
+$Y login --status
+$Y login --status
+$Y login --status"
+  eq "each its own; a folder given by hand comes last, so it wins" "$(ag projects-acme agy x)$(ag projects-personal/app agy --gemini_dir=/x y)" "@AP/acme/antigravity 1 none --gemini_dir=AP/acme/antigravity x$Y --gemini_dir=/x y"
+  eq "a wrapper that only gets the profile's name, or everything but its folder" "$(ag projects/app env DOTFILES_PROFILE=personal agy x)$(ag projects/app env DOTFILES_PROFILE=personal DOTFILES_PROFILE_APPLIED=$SP agy x)" "$Y x$Y x"
+  eq "after cd-projects back to the default: untouched" "$(ag projects-personal/app zsh -c 'unset DOTFILES_PROFILE; cd ~/projects/app; DOTFILES_PROFILE=gravytrain agy x')" "@none none none x"
+  eq "a GEMINI_HOME from outside changes nothing: the normal folder, another profile's, T3 Code's in its agent's shell" "$(for g in .gemini .account-profiles/acme/antigravity .account-profiles/personal/t3/userdata/providers/antigravity/abc; do ag projects-personal/app env $(as personal) GEMINI_HOME=$H/$g agy login; done)" "$Y login
+$Y login
+$Y login"
+  eq "another program's acp: the profile's folder" "$(ag projects-personal/app agy acp)" "$Y acp"
+  mv $H/realbin/agy $H/realbin/agy.real; printf '#!/bin/bash\nexec "%s" "$@"\n' $H/realbin/agy.real > $H/realbin/agy; chmod +x $H/realbin/agy # like Homebrew's
+  T3="acp --gemini-dir $H/.t3/x --app-data-dir antigravity-acp"
+  eq "T3 Code's own folder and key are left alone: in Personal's, in the app with a personal project, with no profile applied yet" "$(for a in "$(as personal)" "DOTFILES_PROFILE_APPLIED=$SG" A=; do ag projects-personal/app env $a BASH_ENV=$H/.bash_env GEMINI_HOME=/t3 AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 GEMINI_API_KEY=k agy $T3; done)" "@/t3 1 k $T3
+@/t3 1 k $T3
+@/t3 1 k $T3"
+  eq "nor with a HOME of T3 Code's own" "$(mkdir $W/t3home; ag projects-personal/app env DOTFILES_PROFILE=personal DOTFILES_PROFILE_APPLIED=$SP BASH_ENV=$H/.bash_env HOME=$W/t3home GEMINI_API_KEY=k agy usage)" "@none none k usage"
+  eq "what Antigravity starts still finds BASH_ENV" "$(printf '#!/bin/sh\necho "$BASH_ENV"\n' > $H/realbin/agy.real; ag projects-personal/app env BASH_ENV=$H/.bash_env agy $T3)" "$H/.bash_env"
+  eq "also with a PATH without the system's tools" "$(printf '#!/bin/bash\necho "$GEMINI_HOME"\n' > $H/realbin/agy; ag projects-personal/app env BASH_ENV=$H/.bash_env GEMINI_HOME=/t3 PATH=$H/.local/bin:$H/realbin $H/.local/bin/agy $T3)" /t3
+  eq "a launcher in another language" "$(printf '#!/usr/bin/perl\nprint "perl @ARGV[0]\\n";\n' > $H/realbin/agy; ag projects-personal/app agy $T3)" "perl acp"
+  eq "without env.sh it stops, rather than use the default profile's sign-in" "$(mv $H/.config/dotfiles/env.sh $W/envy; ag projects-personal/app env DOTFILES_PROFILE=personal sh -c 'for s in "" sh bash; do o="$($s ~/.local/bin/agy login 2>&1)" && echo went on; case "$o" in *"perl login"*) echo ran it;; *"tell the account profile"*) echo stopped;; esac; done' | tr '\n' ' '; mv $W/envy $H/.config/dotfiles/env.sh; env -i PATH=$H/realbin:/usr/bin:/bin $H/.local/bin/agy login >/dev/null 2>&1 || echo no HOME: stopped)" "stopped stopped stopped no HOME: stopped"
+  Q="$W/a \$x'\`y"; mkdir -p "$Q"; HOME="$Q" "$CZ" --source=$R --config=$W/none.toml --persistent-state=$W/sq --cache=$W/cq execute-template < $R/dot_local/bin/executable_agy.tmpl | grep -- '-ef .*as_is=1' > $W/agyq
+  eq "a home with characters special to the shell" "$(for s in sh bash; do HOME="$Q" $s -c 'as_is=; . "$1"; echo "[$as_is]"' x $W/agyq; HOME=/ $s -c 'as_is=; . "$1"; echo "[$as_is]"' x $W/agyq; done | tr -d '\n')" "[][1][][1]"
+  eq "not installed" "$(rm $H/realbin/agy; ag projects-personal/app agy x; echo $?)" "agy: not installed (see brew-packages.txt)
+127" ) > $W/y1 2>&1 &
 only t1 && (
   echo "== t3-profile"; cp -Rp $H $W/home7; H=$W/home7; printf '#!/bin/bash\n. %s/probe; echo "@$* in ${PWD##*/} ${T3CODE_CLI_PATH-none} pin=$DOTFILES_PROFILE_PIN" | sed "s#$HOME/.account-profiles#AP#"; cd ~/projects/app; for s in zsh bash; do $s %s/probe; done\n' $W $W > $H/.t3/bin/t3; PERS="$(own personal)"
   S="$PERS|@serve --base-dir AP/personal/t3 --host 127.0.0.1 --port 3783 in projects-personal none pin=personal|$PERS|$PERS|"; tp(){ E "$@" 2>&1 | tr '\n' '|'; }; cd $H/projects/app
@@ -409,5 +440,5 @@ rc=0"
   eq "history shared with a folder elsewhere, sessions or only a memory: left alone" "$(mv_ $H/projects gravytrain --go | grep -c 'left alone, it belongs to a folder elsewhere too: .*Projects-personal-\(site\|memo\)$')" 2
   eq "a folder with a capital: its history comes along" "$(ls $H | tr '\n' ' ')$(names $hist)" "Projects projects-gravytrain projects-personal x Projects-personal-memo Projects-personal-site projects-gravytrain-app "
 ) > $W/m1 2>&1 &
-wait; { cat $W/r0; echo "== which account each shell gets"; cat $W/c? $W/d1; echo "== agents and apps"; cat $W/d2 $W/o1 $W/t1 $W/l1 $W/k1 $W/m1 $W/e1 $W/g? $W/f1; } 2>/dev/null | tee $W/all
-if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 183 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi
+wait; { cat $W/r0; echo "== which account each shell gets"; cat $W/c? $W/d1; echo "== agents and apps"; cat $W/d2 $W/o1 $W/y1 $W/t1 $W/l1 $W/k1 $W/m1 $W/e1 $W/g? $W/f1; } 2>/dev/null | tee $W/all
+if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 198 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi

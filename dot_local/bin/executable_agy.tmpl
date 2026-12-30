@@ -1,0 +1,30 @@
+#!/bin/sh
+# Managed by chezmoi — edit dot_local/bin/executable_agy.tmpl in the dotfiles
+# source repo, not this file directly.
+#
+# Antigravity keeps its sign-in and conversations in ~/.gemini, whatever GEMINI_HOME says.
+# Only --gemini_dir (not in `agy --help`) moves them; without it all account profiles share
+# one sign-in. The default profile uses ~/.gemini; every other one gets its own folder, and
+# a file there instead of the keychain.
+#
+# T3 Code finds this first on its PATH. It gives its Antigravity a folder of its own
+# (`agy acp --gemini-dir <folder>`) or another HOME, and the variables that go with it.
+# Then this only starts the real program.
+as_is=
+[ -z "${HOME:-}" ] || [ "$HOME" -ef '{{ .chezmoi.homeDir | replace "'" "'\\''" }}' ] || as_is=1
+if [ "${1:-}" = acp ]; then
+  for arg in "$@"; do
+    case "$arg" in --gemini-dir | --gemini-dir=*) as_is=1 ;; esac
+  done
+fi
+{{ template "real-program.sh.tmpl" (dict "root" . "name" "agy" "if" "[ -z \"$as_is\" ]") }}
+if [ -n "$as_is" ]; then
+  # Homebrew's agy is a bash script. -p: without loading env.sh ($BASH_ENV), which could
+  # change those variables. What Antigravity starts still gets it.
+  case "$(/usr/bin/head -c 64 "$real" 2>/dev/null | /usr/bin/tr -d '\0' | /usr/bin/head -n 1)" in "#!"*[/\ ]bash*) exec /bin/bash -p "$real" "$@" ;; esac
+elif [ "$DOTFILES_PROFILE" != "{{ .profiles.default }}" ]; then
+  # Not a GEMINI_HOME from outside: it could be another profile's, or T3 Code's.
+  export AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 GEMINI_HOME="$HOME/.account-profiles/$DOTFILES_PROFILE/antigravity"
+  set -- "--gemini_dir=$GEMINI_HOME" "$@"
+fi
+exec "$real" "$@"
