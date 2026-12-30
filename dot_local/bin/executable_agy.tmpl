@@ -11,7 +11,7 @@
 # (`agy acp --gemini-dir <folder>`) or another HOME, and the variables that go with it.
 # Then this only starts the real program.
 as_is=
-[ -r "$HOME/.config/dotfiles/env.sh" ] || as_is=1
+[ "$HOME" -ef {{ .chezmoi.homeDir | quote }} ] || as_is=1
 if [ "${1:-}" = acp ]; then
   for arg in "$@"; do
     case "$arg" in --gemini-dir | --gemini-dir=*) as_is=1 ;; esac
@@ -21,7 +21,8 @@ fi
 if [ -n "$as_is" ]; then
   # Homebrew's agy is a bash script. -p: without loading env.sh ($BASH_ENV), which could
   # change those variables. What Antigravity starts still gets it.
-  case "$(head -c 2 "$real" | tr -d '\0')" in "#!") exec /bin/bash -p "$real" "$@" ;; esac
+  { IFS= read -r line <"$real"; } 2>/dev/null
+  case "$line" in "#!"*[/\ ]bash*) exec /bin/bash -p "$real" "$@" ;; esac
 elif [ "$DOTFILES_PROFILE" != "{{ .profiles.default }}" ]; then
   # Not a GEMINI_HOME from outside: it could be another profile's, or T3 Code's.
   export AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 GEMINI_HOME="$HOME/.account-profiles/$DOTFILES_PROFILE/antigravity"
