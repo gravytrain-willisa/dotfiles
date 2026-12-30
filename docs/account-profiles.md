@@ -111,7 +111,7 @@ Gravytrain's. A profile with a `t3_port` gets a second one on this machine:
 |---|---|
 | `t3-profile <profile>` | Runs it with that profile's accounts, on 127.0.0.1 only |
 | `t3-profile <profile> pair` | Prints a one-time link that adds it to the app, under Settings |
-| `t3-profile <profile> restart` | macOS: restarts it, for example after a T3 Code update |
+| `t3-profile <profile> restart` | macOS: restarts it, for example after a T3 Code update. On WSL it says how to do that by hand |
 
 On macOS launchd starts it at login and keeps it running
 ([`run_after_0036`](../run_after_0036-account-profiles.sh.tmpl) writes the agent; the
@@ -133,7 +133,7 @@ profile and machine, not daily.
 | Claude | `claude auth login` | Possible: `claude setup-token` makes a one-year token for the subscription, for `CLAUDE_CODE_OAUTH_TOKEN`. No Remote Control or claude.ai connectors with it |
 | Codex | `codex login` (`--device-auth` without a browser) | An API key, at API prices and without some features |
 | Antigravity | `agy login` (`--no-browser` prints the link) | None found |
-| GitHub `gh` | `gh auth login --git-protocol ssh --skip-ssh-key` | Yes, `GH_TOKEN`: what Gravytrain uses |
+| GitHub `gh` | `gh auth login --git-protocol ssh --skip-ssh-key` | Yes, `GH_TOKEN`: what Gravytrain and `personal` use |
 | OpenCode's providers | `opencode auth login` | Yes, e.g. `OPENROUTER_API_KEY` |
 | Atlassian, Tempo, Snyk, licences | - | Yes |
 | AWS | `aws-login`, through aws-vault | In 1Password already |

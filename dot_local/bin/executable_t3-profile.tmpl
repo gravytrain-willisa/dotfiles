@@ -43,6 +43,10 @@ case "${2:-}" in
 pair) exec "$t3" pair --base-dir "$T3CODE_HOME" ;;
 {{- if eq .chezmoi.os "darwin" }}
 restart) exec launchctl kickstart -k "gui/$(id -u)/dotfiles.t3.$name" ;;
+{{- else }}
+restart)
+  echo "t3-profile: 'restart' is only for macOS, where launchd runs it. Here: press Ctrl-C in the terminal where 't3-profile $name' runs, then run 't3-profile $name' again in a new terminal." >&2
+  exit 64 ;;
 {{- end }}
 *) echo "t3-profile: unknown command '$2'" >&2; exit 64 ;;
 esac

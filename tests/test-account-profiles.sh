@@ -27,6 +27,7 @@ p=sys.argv[1]; s=open(p).read(); a='  default: gravytrain\n  list:\n'; assert s.
 open(p,'w').write(s.replace(a,a+'    acme: {}\n    beta: {aws_profile: beta-aws, git_owner: AW-Commerce, t3_port: 3999, op_account_id: BETAACC, op_vault_id: BETAVAULT}\n'))
 P
 printf 'BETA_TOKEN op://Beta/x/credential\nGH_TOKEN op://Beta/gh/credential\n' > $R/dot_config/dotfiles/op-env-vars-beta.txt
+echo '# nothing, whatever the real list has' > $R/dot_config/dotfiles/op-env-vars-personal.txt # a profile with an empty list
 cz(){ env -i HOME=$H PATH="$PATH" "$CZ" --source=$R --destination=$H --config=$W/none.toml --persistent-state=$W/state --cache=$W/cache "$@"; }
 render(){ s="$1"; f="$2"; shift 2; i=$RANDOM$RANDOM; env -i HOME=$H PATH="$PATH" "$CZ" --source="$s" --config=$W/none.toml --persistent-state=$W/s$i --cache=$W/c$i "$@" execute-template < "$s/$f"; }
 cat > $H/.local/bin/launchctl <<P
@@ -260,6 +261,8 @@ only t1 && (
   eq "from a default agent, a client's agent and inside T3 Code" "$(tp $AS_MAIN bash $H/.local/bin/t3-profile personal)$(tp $AS_ACME bash $H/.local/bin/t3-profile personal)$(tp T3CODE_CLI_PATH=x T3CODE_HOME=/x bash $H/.local/bin/t3-profile personal)" "$S$S$S"
   eq "from a personal shell with other folders and keys set by hand" "$(tp $AS_PERS CODEX_HOME=/x GH_CONFIG_DIR=/x GH_TOKEN=x bash $H/.local/bin/t3-profile personal)" "$S"
   has "pairing" "$(tp bash $H/.local/bin/t3-profile personal pair)" "|@pair --base-dir AP/personal/t3 in"
+  render $R dot_local/bin/executable_t3-profile.tmpl --override-data '{"chezmoi":{"os":"linux","kernel":{"osrelease":"microsoft"}}}' > $W/t3-linux
+  has "restart on WSL: says how, starts nothing" "$(tp bash $W/t3-linux personal restart; E bash $W/t3-linux personal restart >/dev/null 2>&1; echo "rc=$?")" "press Ctrl-C in the terminal where 't3-profile personal' runs, then run 't3-profile personal' again in a new terminal.|rc=64"
   has "a profile without a port" "$(tp bash $H/.local/bin/t3-profile acme)" "profiles with a t3_port: beta personal"; echo 'export DOTFILES_PROFILE=gravytrain' > $W/old.sh; cp $H/.config/dotfiles/env.sh $W/new.sh; cp $W/old.sh $H/.config/dotfiles/env.sh
   has "an env.sh without profiles: does not start" "$(tp bash $H/.local/bin/t3-profile personal)" "not starting T3 Code with other accounts"; cp $W/new.sh $H/.config/dotfiles/env.sh; mv $H/.t3/bin/t3 $H/x
   has "no T3 Code" "$(tp bash $H/.local/bin/t3-profile personal)" "not installed" ) > $W/t1 2>&1 &
@@ -475,4 +478,4 @@ rc=0"
   eq "a folder with a capital: its history comes along" "$(ls $H | tr '\n' ' ')$(names $hist)" "Projects projects-gravytrain projects-personal x Projects-personal-memo Projects-personal-site projects-gravytrain-app "
 ) > $W/m1 2>&1 &
 wait; { cat $W/r0; echo "== which account each shell gets"; cat $W/c? $W/d1; echo "== agents and apps"; cat $W/d2 $W/o1 $W/y1 $W/t1 $W/l1 $W/k1 $W/m1 $W/e1 $W/g? $W/f1; } 2>/dev/null | tee $W/all
-if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 207 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi
+if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 208 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi
