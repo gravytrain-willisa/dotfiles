@@ -1,5 +1,6 @@
 # op-env-vars.txt for the 'personal' profile: `op-login` in a personal shell exports
 # these, and only these. Same format: `ENV_VAR_NAME op://vault/item/field`.
 
-# GitHub CLI. Not needed after `gh auth login` in this profile.
-#GH_TOKEN op://Personal Dev/GitHub PAT/credential
+# GitHub CLI. Wins over `gh auth login` in this profile, which still works when the saved
+# login has expired.
+GH_TOKEN op://Personal Dev/GitHub PAT/credential
