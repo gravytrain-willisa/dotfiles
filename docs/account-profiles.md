@@ -82,7 +82,7 @@ right account too:
   shared one, with that one's sign-ins.
 - `agy` gets its own folder in other profiles (`--gemini_dir`); otherwise every profile
   would use the sign-in and conversations in `~/.gemini`. What T3 Code starts keeps the
-  folder T3 Code gave it.
+  folder that T3 Code gives it.
   A sign-in from before this wrapper is still in `~/.gemini`: remove it with
   `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy logout` in `~`, then sign in again in each
   profile that uses `agy`.

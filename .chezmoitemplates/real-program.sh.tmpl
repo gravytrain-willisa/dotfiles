@@ -16,7 +16,6 @@ esac
 if [ "$DOTFILES_PROFILE" != "{{ .root.profiles.default }}" ]; then # a program may have passed on only some variables
   export GH_CONFIG_DIR="${GH_CONFIG_DIR:-$HOME/.account-profiles/$DOTFILES_PROFILE/gh}"
   export OPENCODE_DB="${OPENCODE_DB:-$HOME/.account-profiles/$DOTFILES_PROFILE/opencode/opencode.db}"
-  export GEMINI_HOME="${GEMINI_HOME:-$HOME/.account-profiles/$DOTFILES_PROFILE/antigravity}"
 fi
 {{- if get . "if" }}
 fi

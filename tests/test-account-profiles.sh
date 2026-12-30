@@ -233,8 +233,17 @@ $Y login --status"
   eq "each its own; a folder given by hand comes last, so it wins" "$(ag projects-acme agy x)$(ag projects-personal/app agy --gemini_dir=/x y)" "@AP/acme/antigravity 1 none --gemini_dir=AP/acme/antigravity x$Y --gemini_dir=/x y"
   eq "a wrapper that only gets the profile's name, or everything but its folder" "$(ag projects/app env DOTFILES_PROFILE=personal agy x)$(ag projects/app env DOTFILES_PROFILE=personal DOTFILES_PROFILE_APPLIED=$SP agy x)" "$Y x$Y x"
   eq "after cd-projects back to the default: untouched" "$(ag projects-personal/app zsh -c 'unset DOTFILES_PROFILE; cd ~/projects/app; DOTFILES_PROFILE=gravytrain agy x')" "@none none none x"
-  eq "T3 Code's own folder and key are left alone: in Personal's, and in the app with a personal project" "$(ag projects-personal/app env $(as personal) GEMINI_HOME=$D/personal/t3/userdata/providers/antigravity/abc GEMINI_API_KEY=k agy acp)$(ag projects-personal/app env DOTFILES_PROFILE_APPLIED=$SG GEMINI_HOME=$H/.t3/userdata/providers/antigravity/abc AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 GEMINI_API_KEY=k agy acp | sed "s#$H/##")" "@AP/personal/t3/userdata/providers/antigravity/abc 1 k acp@.t3/userdata/providers/antigravity/abc 1 k acp"
-  eq "nor with a HOME of T3 Code's own" "$(mkdir $W/t3home; ag projects-personal/app env DOTFILES_PROFILE=personal DOTFILES_PROFILE_APPLIED=$SP HOME=$W/t3home GEMINI_API_KEY=k agy usage)" "@none none k usage"
+  eq "a GEMINI_HOME from outside changes nothing: the normal folder, another profile's, T3 Code's in its agent's shell" "$(for g in .gemini .account-profiles/acme/antigravity .account-profiles/personal/t3/userdata/providers/antigravity/abc; do ag projects-personal/app env $(as personal) GEMINI_HOME=$H/$g agy login; done)" "$Y login
+$Y login
+$Y login"
+  eq "another program's acp: the profile's folder" "$(ag projects-personal/app agy acp)" "$Y acp"
+  mv $H/realbin/agy $H/realbin/agy.real; printf '#!/bin/bash\nexec "%s" "$@"\n' $H/realbin/agy.real > $H/realbin/agy; chmod +x $H/realbin/agy # like Homebrew's
+  T3="acp --gemini-dir $H/.t3/x --app-data-dir antigravity-acp"
+  eq "T3 Code's own folder and key are left alone: in Personal's, in the app with a personal project, with no profile applied yet" "$(for a in "$(as personal)" "DOTFILES_PROFILE_APPLIED=$SG" A=; do ag projects-personal/app env $a BASH_ENV=$H/.bash_env GEMINI_HOME=/t3 AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 GEMINI_API_KEY=k agy $T3; done)" "@/t3 1 k $T3
+@/t3 1 k $T3
+@/t3 1 k $T3"
+  eq "nor with a HOME of T3 Code's own" "$(mkdir $W/t3home; ag projects-personal/app env DOTFILES_PROFILE=personal DOTFILES_PROFILE_APPLIED=$SP BASH_ENV=$H/.bash_env HOME=$W/t3home GEMINI_API_KEY=k agy usage)" "@none none k usage"
+  eq "what Antigravity starts still finds BASH_ENV" "$(printf '#!/bin/sh\necho "$BASH_ENV"\n' > $H/realbin/agy.real; ag projects-personal/app env BASH_ENV=$H/.bash_env agy $T3)" "$H/.bash_env"
   eq "not installed" "$(rm $H/realbin/agy; ag projects-personal/app agy x; echo $?)" "agy: not installed (see brew-packages.txt)
 127" ) > $W/y1 2>&1 &
 only t1 && (
@@ -427,4 +436,4 @@ rc=0"
   eq "a folder with a capital: its history comes along" "$(ls $H | tr '\n' ' ')$(names $hist)" "Projects projects-gravytrain projects-personal x Projects-personal-memo Projects-personal-site projects-gravytrain-app "
 ) > $W/m1 2>&1 &
 wait; { cat $W/r0; echo "== which account each shell gets"; cat $W/c? $W/d1; echo "== agents and apps"; cat $W/d2 $W/o1 $W/y1 $W/t1 $W/l1 $W/k1 $W/m1 $W/e1 $W/g? $W/f1; } 2>/dev/null | tee $W/all
-if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 191 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi
+if grep -q FAIL $W/all || { [ -z "$ONLY" ] && [ "$(grep -c '  ok ' $W/all)" -ne 194 ]; }; then echo "RESULT: FAIL ($(grep -c '  ok ' $W/all) ok)"; exit 1; else echo "RESULT: PASS ($(grep -c '  ok ' $W/all) ok)"; fi
