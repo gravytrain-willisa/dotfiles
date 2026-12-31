@@ -1,6 +1,6 @@
 #!/bin/bash
 # Checks the native Windows provisioning scripts (run_onchange_after_0028..0030
-# and 0032, run_once_after_0035), the desktop apps script for macOS/WSL (run_onchange_after_0031),
+# 0032 and 0037, run_once_after_0035), the desktop apps script for macOS/WSL (run_onchange_after_0031),
 # native update-all (dot_config/dotfiles/update-all.ps1.tmpl) and the shared
 # winget.aws_packages, winget.ai_packages and desktop_apps lists they read alongside the WSL install script and the
 # zsh update-all. Renders the templates for Windows, then (when
@@ -23,9 +23,9 @@ fail() {
 
 # tools_root is overridden so the dry-run paths prove it comes from the YAML.
 # wsl_distro names one that can't exist, so 0032's dry run always plans it.
-windows_override='{"chezmoi":{"os":"windows","homeDir":"C:/Users/Windows Tools Test"},"windows":{"tools_root":"D:\\Tools Test\\","wsl_distro":"DotfilesTestDistro"}}'
+windows_override='{"chezmoi":{"os":"windows","homeDir":"C:/Users/Windows Tools Test"},"windows":{"tools_root":"D:\\Tools Test\\","wsl_distro":"DotfilesTestDistro"},"wsl":{"memory_gb":20,"swap_gb":16}}'
 wsl_override='{"chezmoi":{"os":"linux","kernel":{"osrelease":"6.1.0-microsoft-standard-WSL2"}}}'
-for script in 0028-windows-cli-tools 0029-windows-node 0030-windows-python 0032-windows-desktop-apps 0035-windows-remove-npm-ai-clis; do
+for script in 0028-windows-cli-tools 0029-windows-node 0030-windows-python 0032-windows-desktop-apps 0035-windows-remove-npm-ai-clis 0037-windows-wslconfig; do
   prefix=run_onchange_after
   if [ "$script" = 0035-windows-remove-npm-ai-clis ]; then prefix=run_once_after; fi
   chezmoi --source="$root" --override-data "$windows_override" execute-template \
@@ -73,7 +73,7 @@ fallback_out="$(WINDIR='C:\WINDOWS' chezmoi --source="$root" --destination="$tmp
   --override-data '{"chezmoi":{"os":"windows","homeDir":"C:/Users/Windows Tools Test"}}' diff --no-pager)"
 for target in .gitconfig .config/git/windows-refresh.ps1 .config/dotfiles/update-all.ps1 .local/bin/update-all.cmd \
   0027-windows-git.ps1 0028-windows-cli-tools.ps1 0029-windows-node.ps1 0030-windows-python.ps1 \
-  0032-windows-desktop-apps.ps1 0035-windows-remove-npm-ai-clis.ps1 .local/bin/codex.cmd; do
+  0032-windows-desktop-apps.ps1 0035-windows-remove-npm-ai-clis.ps1 0037-windows-wslconfig.ps1 .local/bin/codex.cmd; do
   printf '%s\n' "$fallback_out" | grep -Fx "+++ b/$target" >/dev/null || fail "WSL fallback does not apply $target"
 done
 if printf '%s\n' "$fallback_out" | grep -E '^\+\+\+ b/\.(zshrc|zshenv|bash_env|aws|ssh)' >/dev/null; then
@@ -538,5 +538,37 @@ expect "$cache_out" 'known31=3.1.5'
 expect "$cache_out" 'exact=3.12.4'
 case "$cache_out" in *"bad='3' in pyenv-versions.txt is neither"*) ;; *) fail "a malformed pyenv-versions.txt line was not rejected: $cache_out" ;; esac
 case "$cache_out" in *"unknown=No Python release matches '3.99'"*) ;; *) fail "an unknown version was not rejected: $cache_out" ;; esac
+
+# 0037 sets only memory and swap in .wslconfig, keeps everything else, saves the
+# original once, and changes nothing the second time.
+wsl_home="$tmp/wslconfig (home)"
+mkdir -p "$wsl_home"
+wslconfig_home="$(native_path "$wsl_home" | tr '\\' '/')"
+chezmoi --source="$root" --override-data "{\"chezmoi\":{\"os\":\"windows\",\"homeDir\":\"$wslconfig_home\"},\"wsl\":{\"memory_gb\":20,\"swap_gb\":16}}" execute-template \
+  < "$root/run_onchange_after_0037-windows-wslconfig.ps1.tmpl" > "$tmp/wslconfig.ps1"
+# run_wslconfig <GB of RAM> [script args...]
+run_wslconfig() {
+  DOTFILES_TEST_RAM_GB="$1" WSLENV="DOTFILES_TEST_RAM_GB${WSLENV:+:$WSLENV}" \
+    "$power_shell" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$(native_path "$tmp/wslconfig.ps1")" "${@:2}" 2>&1 | tr -d '\r'
+}
+wslconfig_is() {
+  test "$(tr -d '\r' < "$wsl_home/.wslconfig")" = "$1" || fail "unexpected .wslconfig: $(cat "$wsl_home/.wslconfig")"
+}
+out="$(run_wslconfig 32 -DryRun)"
+case "$out" in *'DRYRUN: set memory=20GB, swap=16GB in '*) ;; *) fail "0037 dry run: $out" ;; esac
+test ! -e "$wsl_home/.wslconfig" || fail '0037 -DryRun wrote .wslconfig'
+run_wslconfig 32 >/dev/null
+wslconfig_is $'[wsl2]\nmemory=20GB\nswap=16GB'
+test ! -e "$wsl_home/.wslconfig.dotfiles-backup" || fail '0037 backed up a file that did not exist'
+printf '# mine\r\n[wsl2]\r\nprocessors=4\r\nMemory = 8GB\r\n#swap=1GB\r\n\r\n[experimental]\r\nsparseVhd=true\r\nmemory=keep\r\n' > "$wsl_home/.wslconfig"
+cp "$wsl_home/.wslconfig" "$tmp/wslconfig-original"
+run_wslconfig 32 >/dev/null
+wslconfig_is $'# mine\n[wsl2]\nmemory=20GB\nswap=16GB\nprocessors=4\n#swap=1GB\n\n[experimental]\nsparseVhd=true\nmemory=keep'
+cmp "$tmp/wslconfig-original" "$wsl_home/.wslconfig.dotfiles-backup" || fail '0037 did not save the original .wslconfig'
+out="$(run_wslconfig 32)"
+case "$out" in *'already has memory=20GB, swap=16GB.'*) ;; *) fail "0037 is not idempotent: $out" ;; esac
+run_wslconfig 16 >/dev/null
+grep -F 'memory=10GB' "$wsl_home/.wslconfig" >/dev/null || fail '0037 did not lower memory on a 16 GB PC'
+cmp "$tmp/wslconfig-original" "$wsl_home/.wslconfig.dotfiles-backup" || fail '0037 overwrote its backup'
 
 printf 'Windows tools template and dry-run checks passed.\n'

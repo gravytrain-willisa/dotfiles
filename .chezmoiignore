@@ -25,6 +25,7 @@
 !0030-windows-python.ps1
 !0032-windows-desktop-apps.ps1
 !0035-windows-remove-npm-ai-clis.ps1
+!0037-windows-wslconfig.ps1
 {{- else }}
 0027-windows-git.ps1
 0028-windows-cli-tools.ps1
@@ -32,6 +33,7 @@
 0030-windows-python.ps1
 0032-windows-desktop-apps.ps1
 0035-windows-remove-npm-ai-clis.ps1
+0037-windows-wslconfig.ps1
 .config/git/windows-refresh.ps1
 .config/git/windows-wsl.gitconfig
 .config/dotfiles/update-all.ps1

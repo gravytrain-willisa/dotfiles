@@ -1,0 +1,72 @@
+param([switch]$DryRun)
+{{ template "windows-provision.ps1.tmpl" . }}
+# Native Windows only (see .chezmoiignore). Sets WSL2's memory and swap limits
+# (wsl.memory_gb and wsl.swap_gb in .chezmoidata/dotfiles.yaml) in
+# %USERPROFILE%\.wslconfig. Every other setting, comment and section in an
+# existing file is kept, and the file as it was before the first change is
+# saved as .wslconfig.dotfiles-backup.
+
+$memoryGb = [int]'{{ .wsl.memory_gb }}'
+$swapGb = [int]'{{ .wsl.swap_gb }}'
+
+# Leave Windows enough on a smaller PC. DOTFILES_TEST_RAM_GB is for tests.
+if ($env:DOTFILES_TEST_RAM_GB) {
+    $ramGb = [double]$env:DOTFILES_TEST_RAM_GB
+}
+else {
+    $ramGb = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB
+}
+$most = [int][Math]::Floor($ramGb * 0.65)
+if ($memoryGb -gt $most) {
+    Write-Output "This PC has $([Math]::Round($ramGb)) GB of RAM: giving WSL $most GB instead of $memoryGb GB."
+    $memoryGb = $most
+}
+
+$path = Join-Path $homePath '.wslconfig'
+$old = @()
+if (Test-Path -LiteralPath $path) {
+    $old = @([IO.File]::ReadAllLines($path))
+}
+
+# Drop both keys from every [wsl2] section, then put them back right after the
+# first one's header.
+$wanted = @("memory=${memoryGb}GB", "swap=${swapGb}GB")
+$new = New-Object 'System.Collections.Generic.List[string]'
+$inWsl2 = $false
+$written = $false
+foreach ($line in $old) {
+    if ($line -match '^\s*\[(.+?)\]') {
+        $inWsl2 = $Matches[1].Trim() -eq 'wsl2'
+        $new.Add($line)
+        if ($inWsl2 -and -not $written) {
+            foreach ($setting in $wanted) { $new.Add($setting) }
+            $written = $true
+        }
+        continue
+    }
+    if ($inWsl2 -and $line -match '^\s*(memory|swap)\s*=') {
+        continue
+    }
+    $new.Add($line)
+}
+if (-not $written) {
+    if ($new.Count -gt 0) { $new.Add('') }
+    $new.Add('[wsl2]')
+    foreach ($setting in $wanted) { $new.Add($setting) }
+}
+
+if (($old -join "`n") -ceq ($new -join "`n")) {
+    Write-Output "$path already has $($wanted -join ', ')."
+    exit 0
+}
+if ($DryRun) {
+    Write-Output "DRYRUN: set $($wanted -join ', ') in $path"
+    exit 0
+}
+$backup = "$path.dotfiles-backup"
+if ((Test-Path -LiteralPath $path) -and -not (Test-Path -LiteralPath $backup)) {
+    Copy-Item -LiteralPath $path -Destination $backup
+}
+# WriteAllLines writes UTF-8 without a BOM.
+[IO.File]::WriteAllLines($path, $new)
+Write-Output "Set $($wanted -join ', ') in $path. Save your work in WSL, then run 'wsl --shutdown' to apply it."
