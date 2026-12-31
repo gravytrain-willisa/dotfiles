@@ -1547,35 +1547,41 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
     automation would either hang waiting for input or silently skip those
     prompts. Scheduling this (launchd on macOS, a shell-startup staleness
     check on WSL) is still open — see the doc's §4 if that's wanted later.
-26. **Hourly `/tmp` cleanup timer (WSL only)** —
+26. **`/tmp` on disk, and its cleanup (WSL only)** —
     [`run_onchange_0023-configure-tmp-cleanup-timer.sh.tmpl`](../run_onchange_0023-configure-tmp-cleanup-timer.sh.tmpl)
-    tightens Ubuntu's stock `/tmp` cleanup from once a day
-    (`systemd-tmpfiles-clean.timer`'s default `OnUnitActiveSec=1d`) and a
-    10-day retention age (`/usr/lib/tmpfiles.d/tmp.conf`:
-    `q /tmp 1777 root root 10d`) down to hourly and a 1-day age — a 10x
-    tighter retention while still safely covering any single build/dev
-    session (Gradle/Docker/pip/npm temp files) that finishes within a day.
-    Writes a full-replacement `/etc/tmpfiles.d/tmp.conf` (same filename as
-    the upstream file, which it fully masks — tmpfiles.d config resolution
-    is by filename, not merged per line, so every upstream line has to be
-    repeated, not just the changed one; X11/ICE-unix socket protection
-    lives in a separate upstream file, `x11.conf`, untouched here) plus a
-    `systemd-tmpfiles-clean.timer.d/override.conf` drop-in resetting
-    `OnUnitActiveSec` before setting it to `1h` (repeatable timer
-    directives accumulate across drop-ins rather than replacing, so
-    skipping the reset would fire the timer on both the old and new
-    cadence). Guarded at runtime on `[ -d /run/systemd/system ]` — skips
-    quietly rather than failing the apply if this WSL instance hasn't
-    opted into `systemd=true` in `/etc/wsl.conf` — the same "systemd on
-    WSL2 is best-effort" precedent as item 0's sudo NOPASSWD backstop.
+    keeps `/tmp` from taking WSL down. Skipped if this WSL instance hasn't
+    opted into `systemd=true` in `/etc/wsl.conf`.
 
-    Considered `tmpreaper` (Ubuntu `universe`) as an alternative on the
-    premise that it checks for open file handles before deleting — its man
-    page and packaged `cron.daily` script confirm it does not; it's purely
-    atime/mtime/ctime-based, same as `systemd-tmpfiles`. Not worth the
-    trade of a new package (whose own docs warn against unattended use), a
-    `cron.daily`-based mechanism this repo uses nowhere else, and a second
-    cleanup mechanism racing this one on the same directory.
+    - **On disk.** Ubuntu mounts a tmpfs on `/tmp`, so everything there uses
+      WSL's memory, up to half of it, and a few agents with worktrees and
+      package stores in their scratch folders can use gigabytes. The script
+      masks `tmp.mount`, so from the next `wsl --shutdown` `/tmp` is an
+      ordinary folder. `D /tmp` in `/etc/tmpfiles.d/tmp.conf` still empties it
+      at each start. WSLg's `/tmp/.X11-unix` is mounted by a unit WSL
+      generates to run after that. To undo: `sudo systemctl unmask tmp.mount`,
+      then `wsl --shutdown`.
+    - **Every 15 minutes** `systemd-tmpfiles-clean.timer` removes files unused
+      for 2 days (upstream: daily, 10 days). No shorter: on disk a file's
+      access time can lag by 24 hours. The same run removes known rebuildable
+      caches (pnpm, Jest and Node caches, `clickup-sync-*`) idle for 4 hours.
+      The drop-in sets `OnBootSec` again because an empty assignment to any
+      `On…Sec=` clears *all* of a timer's triggers: an earlier version reset
+      only `OnUnitActiveSec`, which counts from the last run, so the timer
+      never ran at all.
+    - **Every minute** `dotfiles-tmp-guard`
+      ([source](../.chezmoitemplates/dotfiles-tmp-guard.sh)) checks how full
+      `/tmp` is: space, inodes, and its size against `wsl.tmp_max_gb`. From
+      80% it removes caches idle for 30 minutes, from 95% everything idle for
+      an hour. It removes whole entries, not files, and keeps any that a
+      process has open, that holds a socket, or that belongs to a running
+      Claude session. It is installed in `/usr/local/sbin`, since root runs it.
+      `journalctl -t dotfiles-tmp-guard` shows what it removed.
+
+    Not `tmpreaper`: it has no check for open files either, and `--mtime`
+    deletes freshly unpacked files that carry old dates.
+
+    `/tmp` is only part of the memory problem; item 35 raises WSL's limits.
+    [`tests/test-tmp-cleanup.sh`](../tests/test-tmp-cleanup.sh) covers this.
 27. **Remove the bootstrap sudo NOPASSWD rule (Linux only)** —
     [`run_once_after_0022-remove-sudo-timeout.sh.tmpl`](../run_once_after_0022-remove-sudo-timeout.sh.tmpl)
     deletes `/etc/sudoers.d/dotfiles-sudo-timeout` and
@@ -2083,6 +2089,21 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       ([`validate-profiles.tmpl`](../.chezmoitemplates/validate-profiles.tmpl)):
       an unknown setting or name could otherwise put a shell on the wrong
       account without a word.
+
+35. **WSL's memory and swap (native Windows only)** —
+    [`run_onchange_after_0037-windows-wslconfig.ps1.tmpl`](../run_onchange_after_0037-windows-wslconfig.ps1.tmpl)
+    writes `wsl.memory_gb` and `wsl.swap_gb` from `.chezmoidata/dotfiles.yaml`
+    to `memory` and `swap` in `%USERPROFILE%\.wslconfig`. Without that file WSL
+    gets half the PC's RAM and a quarter of that as swap: 16 GB and 4 GB on a
+    32 GB PC, which several agents, JVMs and Docker filled until WSL froze. The
+    swap is generous because it only costs disk space, and slow beats frozen.
+    `memory` is lowered to 65% of the PC's RAM where that is less.
+
+    Other settings, sections and comments in the file are kept, and the
+    original is saved once as `.wslconfig.dotfiles-backup`. The script doesn't
+    restart WSL, which would end running work: run `wsl --shutdown` yourself.
+    It is a native Windows script because the file belongs to Windows, so a
+    `chezmoi apply` inside WSL doesn't write it.
 
 ## Manifest conventions
 

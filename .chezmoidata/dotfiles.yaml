@@ -71,6 +71,18 @@ windows:
   # it matching the distro you already use, or a second one is installed.
   wsl_distro: Ubuntu-26.04
 
+# Limits for WSL2.
+wsl:
+  # Written to %USERPROFILE%\.wslconfig by native Windows mode
+  # (run_onchange_after_0037), for all distributions together, Docker Desktop
+  # included. Whole GB; memory is lowered to 65% of the PC's RAM where that is
+  # less. Needs `wsl --shutdown` to take effect.
+  memory_gb: 20
+  swap_gb: 16
+  # /tmp is on the WSL disk; its cleanup (run_onchange_0023) counts it as full
+  # at this size.
+  tmp_max_gb: 40
+
 # Windows-native AWS/1Password CLIs installed via winget — the single list
 # read by run_once_0015-install-aws-vault.sh.tmpl (WSL, through interop),
 # run_onchange_0028-windows-cli-tools.ps1.tmpl (native Windows), the
