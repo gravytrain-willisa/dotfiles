@@ -2082,7 +2082,10 @@ the rationale behind a specific step, or before changing one (see CLAUDE.md's
       accounts and `DOTFILES_PROFILE_PIN`, which every shell in it follows
       whatever its folder. It refuses to start if `env.sh` didn't switch. On
       macOS `run_after_0036` writes one launchd agent per `t3_port`, because
-      `t3 service install` knows only one service and passes no variables on. An
+      `t3 service install` knows only one service and passes no variables on.
+      `t3-profile <name> pair --tailscale` shares one with your other Tailscale
+      devices on its `t3_tailscale_port`: T3 would take 443, which the app's own
+      environment uses. Only that command does, never an apply. An
       agent that doesn't stop keeps its file, and the apply fails, so that the
       next one tries again.
     - **Mistakes stop the apply**
