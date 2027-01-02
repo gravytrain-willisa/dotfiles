@@ -35,6 +35,8 @@ git:
 #   aws_profile    aws-vault profile that login-all signs in to; other profiles can't use it
 #   git_owner      Git identity in its folder when no remote matches git.ssh_accounts
 #   t3_port        gives it its own T3 Code environment on this local port (`t3-profile`)
+#   t3_tailscale_port   the HTTPS port `t3-profile <name> pair --tailscale` shares it on with
+#                  your other Tailscale devices; 443 is for the T3 Code app itself
 #   op_account_id, op_vault_id   its 1Password account, and the vault for its AWS keys; both
 #                  or neither. Without them a profile uses the default one's.
 # The account pins `op` (OP_ACCOUNT in env.sh), so that the vault names in op-env-vars*.txt
@@ -52,6 +54,7 @@ profiles:
     personal:
       git_owner: nemiseph
       t3_port: 3783
+      t3_tailscale_port: 8443
       op_account_id: ZGQARQRY6BEHPN43WSQJB43CLU
       op_vault_id: qnyp7m2m52jcxgue7pnnf6nfci # Personal Dev
 

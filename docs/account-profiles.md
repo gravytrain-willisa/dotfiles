@@ -24,6 +24,7 @@ profiles:
     personal:
       git_owner: nemiseph
       t3_port: 3783
+      t3_tailscale_port: 8443
       op_account_id: ...   # the personal 1Password account
       op_vault_id: ...     # its Personal Dev vault
     # acme: {}      a client: one line, `chezmoi apply`, sign in
@@ -45,6 +46,7 @@ Settings of a profile, all optional:
 | `aws_profile` | The aws-vault profile that `login-all` signs in to. Refused in every other profile |
 | `git_owner` | Git identity in its folder when no remote belongs to a configured owner; one of `git.ssh_accounts` |
 | `t3_port` | Gives it its own T3 Code environment on this local port |
+| `t3_tailscale_port` | The HTTPS port `t3-profile <profile> pair --tailscale` shares it on. Needs a `t3_port` |
 | `op_account_id`, `op_vault_id` | Its 1Password account, and the vault aws-vault keeps its AWS keys in; both or neither. Without them it uses the default profile's |
 
 A mistake in the list stops `chezmoi apply`.
@@ -53,7 +55,7 @@ Two profiles never share a saved login. The stamp in its file name is a fingerpr
 the profile's accounts: its `op-env-vars` list, its 1Password account, the CodeArtifact
 settings and which profile owns which AWS login. When one of those changes, the old
 login isn't found any more, the apply deletes it, and that profile needs `login-all`
-once. A new `t3_port` or `git_owner`, another profile's list, or any other update of
+once. A new `t3_port`, `t3_tailscale_port` or `git_owner`, another profile's list, or any other update of
 the dotfiles changes nothing.
 
 ## How a shell chooses
@@ -110,12 +112,28 @@ Gravytrain's. A profile with a `t3_port` gets a second one on this machine:
 | Command | |
 |---|---|
 | `t3-profile <profile>` | Runs it with that profile's accounts, on 127.0.0.1 only |
-| `t3-profile <profile> pair` | Prints a one-time link that adds it to the app, under Settings |
+| `t3-profile <profile> pair` | Prints a one-time link that adds it to the app, under Settings. Other options of `t3 pair`, such as `--ttl 1h`, work too |
+| `t3-profile <profile> pair --tailscale` | Shares it with your other Tailscale devices, and prints a one-time link for one of them |
 | `t3-profile <profile> restart` | macOS: restarts it, for example after a T3 Code update. On WSL it says how to do that by hand |
 
 On macOS launchd starts it at login and keeps it running
 ([`run_after_0036`](../run_after_0036-account-profiles.sh.tmpl) writes the agent; the
 errors are in `~/.account-profiles/<profile>/t3/launchd.log`). On WSL run it by hand.
+
+### From another device
+
+Turn on MagicDNS and HTTPS once for the whole tailnet, in the
+[Tailscale DNS settings](https://login.tailscale.com/admin/dns). Then, with Tailscale
+connected on both devices, run `t3-profile personal pair --tailscale` and open the link
+on the other device within 5 minutes. Each new device needs its own link.
+
+It is shared on the profile's `t3_tailscale_port`, because 443 is for the T3 Code app's
+own environment. Only devices in the tailnet can reach it. Tailscale keeps sharing it
+after a restart, also when the setting is changed or removed, so stop it by hand:
+`tailscale serve --https=8443 off`. `tailscale serve reset` stops the app's too.
+`chezmoi apply` never shares anything.
+
+### Which one to use
 
 In the Gravytrain environment an agent working in a personal project keeps the
 Gravytrain AI account, while its shells use the personal `gh`. Use the Personal
@@ -256,14 +274,16 @@ order matters:
 On WSL do the same; on native Windows only sign in with the work accounts.
 
 After a change to the list, open new terminals and restart running agents. To remove or
-rename a profile: sign out in it, remove its `t3_port` and apply, which on macOS stops its
+rename a profile: sign out in it, stop sharing it if you did (`tailscale serve
+--https=<t3_tailscale_port> off`), remove its `t3_port` and `t3_tailscale_port` and apply, which on macOS stops its
 T3 Code environment. On WSL stop that yourself first (Ctrl-C where it runs): left running,
 its shells would use Gravytrain's accounts; close its terminals and agents; remove it from the list and apply. Its
 folders stay, and count as Gravytrain's from then on.
 
 ### Undoing it
 
-Remove every `t3_port` and apply, which stops and removes the launchd agents
+Stop sharing with `tailscale serve --https=<t3_tailscale_port> off`. Remove every
+`t3_port` and `t3_tailscale_port` and apply, which stops and removes the launchd agents
 (`launchctl list | grep dotfiles.t3` shows none). On WSL stop the environments by hand.
 
 Quit T3 Code, IDEs and agents, revert the change, apply, open a new terminal and run

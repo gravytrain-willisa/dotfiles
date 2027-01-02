@@ -1160,7 +1160,7 @@ Credential/ secret management:
 {{- if eq .chezmoi.os "darwin" }}
   open                              Start an app without handing it this terminal's accounts.
 {{- end }}
-  t3-profile <profile> [pair|restart]  A profile's own T3 Code environment: run it, make a pairing link for the T3 Code app, or restart it (macOS).
+  t3-profile <profile> [pair [--tailscale]|restart]  A profile's own T3 Code environment: run it, make a pairing link for the T3 Code app (or for your other Tailscale devices), or restart it (macOS).
   dotfiles-env-status               Read-only, non-interactive: report account profile, op/aws caches and SSH agent mode.
 
 Updates/maintenance:

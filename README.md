@@ -170,7 +170,7 @@ Chezmoi can't do these for you. Item numbers below refer to
 | `npm-recreate-package-lock` | Recreate `package-lock.json` and `node_modules` from scratch |
 | `delete-zone-identifiers` | WSL only: delete every `*:Zone.Identifier` file (left by Windows when copying files in) under the current directory |
 | `cd-projects [profile]` | To the repositories of that [account profile](docs/account-profiles.md), or of this shell's: `~/projects`, `~/projects-<profile>` |
-| `t3-profile <profile> [pair\|restart]` | Run that account profile's own T3 Code environment, print a link that adds it to the app, or restart it (macOS) |
+| `t3-profile <profile> [pair [--tailscale]\|restart]` | Run that account profile's own T3 Code environment, print a link that adds it to the app (`--tailscale`: to your other Tailscale devices), or restart it (macOS) |
 
 | `cd-chezmoi` | `cd ~/.local/share/chezmoi` (the chezmoi source directory) |
 | `kgm-connect-to-jump-server <stage> <ip>` / `triton-connect-to-jump-server <stage> <ip>` | SSH tunnel to that system's jump box (needs `aws-login`; WSL-local tunnels also need `ssh-login`; set `DOTFILES_JUMP_USE_WINDOWS_SSH=1` for Windows-side DB clients) |
